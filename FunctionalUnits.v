@@ -277,15 +277,15 @@ Scr
     Implicit Read : pcc.perms
     Note: Decoder will cause exceptions if no ASR
     Note: ScrSanitizer will untag invalid capability, but not overwrite ecap
-    Note: ScrSanitizer only checks for LSB = 1'b0 for MePcc and Mtcc (MePrevPcc needs no sanitizing)
-    Note: ScrCsr also clears the LSB of the address written to MePcc and Mtcc, so the PCC loaded
+    Note: ScrSanitizer checks for LSB = 1'b0 for MePcc, Mtcc, and MePrevPcc
+    Note: ScrCsr also clears the LSB of the address written to MePcc, Mtcc, and MePrevPcc, so the PCC loaded
           from them by a trap or mret is always even
     Note: cs1 = c0 makes this a pure read; ScrCsr_Write gates the write
-    Note: Decode raises IllegalInst on a write to a read-only SCR (MePrevPcc)
+    Note: Decode raises IllegalInst on a write to any read-only SCR
     Note: SCR read, GPR writeback of old SCR value, and SCR write happen in executeNonSequential
     Functional Units:
       a) ScrSanitizer (check if the last LSB bit is 0 for certain SCR writes)
-      b) ScrCsr (creates ScrCsrPayload with SCR write info using ScrSanitizer tag; clears the LSB for MePcc/Mtcc)
+      b) ScrCsr (creates ScrCsrPayload with SCR write info using ScrSanitizer tag; clears the LSB for MePcc/Mtcc/MePrevPcc)
 
 Lui
 * LUI rd, uimm20
@@ -1335,8 +1335,8 @@ Section FunctionalUnits.
     LetE scrIdx : Bit ScrAddrSz <- getScr inst ;
     LetE isMePcc : Bool <- Eq #scrIdx $(getScrAddr "MePcc"%string) ;
     LetE isMtcc : Bool <- Eq #scrIdx $(getScrAddr "Mtcc"%string) ;
-    (* MePrevPcc is effectively read-only, so it never needs sanitizing *)
-    LetE isSpecialPcc : Bool <- Or [ #isMePcc; #isMtcc ] ;
+    LetE isMePrevPcc : Bool <- Eq #scrIdx $(getScrAddr "MePrevPcc"%string) ;
+    LetE isSpecialPcc : Bool <- Or [ #isMePcc; #isMtcc; #isMePrevPcc ] ;
     LetE lsbZero : Bool <-
       Eq (TruncLsb (AddrSz - 1) 1 #addr) (Const ty (Bit 1) Zmod.zero) ;
     LetE keepTag : Bool <- Or [ Not #isSpecialPcc; #lsbZero ] ;
@@ -1658,12 +1658,13 @@ Section FunctionalUnits.
       ITE #isScr
           (UNION (ScrCsrIdx, "Scr" ::= #scrIdx))
           (UNION (ScrCsrIdx, "Csr" ::= #csrIdx)) ;
-    (* MePcc and Mtcc hold instruction addresses, which are always even *)
+    (* MePcc, Mtcc, and MePrevPcc hold instruction addresses, which are always even *)
     LetE scrAddr      : Bit ScrAddrSz <- getScr inst ;
     LetE isSpecialPcc : Bool <-
       And [ #isScr ;
             Or [ Eq #scrAddr $(getScrAddr "MePcc"%string) ;
-                 Eq #scrAddr $(getScrAddr "Mtcc"%string) ] ] ;
+                 Eq #scrAddr $(getScrAddr "Mtcc"%string) ;
+                 Eq #scrAddr $(getScrAddr "MePrevPcc"%string) ] ] ;
     LetE specialAddr  : Addr <-
       ITE #isSpecialPcc {< TruncMsb (AddrSz - 1) 1 #operand, Const ty (Bit 1) Zmod.zero >} #operand ;
     LetE NewSpecialVal : FullECapWithTag <-

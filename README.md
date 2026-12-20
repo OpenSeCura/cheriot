@@ -12,9 +12,9 @@ While `cheriot-sail` is the defacto standard specification, our ISA specificatio
 1. **`MePrevPcc` Special Capability Register (SCR index 27) & Deferred Jump Faults**:
    - In `cheriot-sail`, invalid `CJALR` targets/sentries synchronously raise hardware exceptions in the execute stage.
    - In our ISA specification, `CJALR`, `CJAL`, and branches do **not** synchronously fault on invalid targets/sentries. Instead, they clear `PCC.tag` (marking `PCC` invalid). The exception is deferred until the subsequent **Instruction Fetch (IF)** stage.
-   - The architectural register **`MePrevPcc`** records the `PCC` of every committed instruction, allowing the OS trap handler to accurately attribute the fetch exception back to the source jump instruction.
-   - `MePrevPcc` is deliberately **not** updated when an instruction traps. This is what makes the attribution work: on a deferred jump fault, `MePcc` holds the `PCC` of the faulting *fetch* while `MePrevPcc` still holds the `PCC` of the *jump* that produced it.
-   - `MePrevPcc` is architecturally **read-only**: hardware overwrites it on every non-trapping commit, so a `CSpecialRW` write to it would be superseded by the very instruction performing the write. Rather than let that happen silently, the Decoder marks such a write illegal (see §6).
+   - The architectural register **`MePrevPcc`** records the `PCC` of committed control-flow instructions (`CJALR`, `CJAL`, and taken branches), allowing the OS trap handler to accurately attribute the fetch exception back to the source jump/branch instruction. Every other non-trapping instruction (sequential ALU/MulDiv, memory/fence, CSRs, not-taken branches, `MRET`, and `CSpecialRW` not writing `MePrevPcc`) clears `MePrevPcc` to an invalid capability (`tag = 0`, default metadata, `addr = 0`).
+   - `MePrevPcc` is deliberately **not** updated when an instruction traps or an interrupt is taken. This is what makes the attribution work: on a deferred jump fault, `MePcc` holds the `PCC` of the faulting *fetch* while `MePrevPcc` still holds the `PCC` of the *jump/branch* that produced it.
+   - `MePrevPcc` is architecturally **read-write** (requiring `ASR`, like all SCRs): `CSpecialRW` reads the prior `MePrevPcc` before updating it, and a write to `MePrevPcc` stores the sanitized capability value (see §3) so software can save and restore `MePrevPcc`.
 
 2. **5-bit `cE` Capability Encoding**:
    - In standard CHERIoT, capability bounds use a compressed exponent E.
@@ -22,8 +22,7 @@ While `cheriot-sail` is the defacto standard specification, our ISA specificatio
    - The property M_msb = (cE != 0) is leveraged such that cE = 0x1F (all ones) represents E = 0 with M_msb = 1, allowing exact 32-bit representation of decompressed bounds.
 
 3. **`ScrSanitizer` Tag Sanitization**:
-   - Tag validation on SCR writes only checks LSB = 0 for `MePcc` and `Mtcc`. Writing an invalid target clears the tag rather than raising an immediate fault or modifying the capability metadata.
-   - `MePrevPcc` is deliberately excluded from this check: it is architecturally read-only (see §1 and §6), so no value ever reaches the sanitizer.
+   - Tag validation on SCR writes checks LSB = 0 for `MePcc`, `Mtcc`, and `MePrevPcc`, and `ScrCsr` clears the LSB of the written address for all three. Writing an odd address clears the tag rather than raising an immediate fault or modifying the capability metadata.
 
 4. **Unified `MTVAL` Encoding for All Exceptions**:
    - In our ISA specification, all exceptions, including standard RISC-V exceptions, set `MTVAL` in the same structured format (`{S, RegIdx, Cause}`) that CHERI exceptions use, regardless of whether `MCAUSE` is a CHERI or standard RISC-V cause code.
@@ -37,8 +36,6 @@ While `cheriot-sail` is the defacto standard specification, our ISA specificatio
    - **Sticky Timer Interrupt**: Timer comparisons (`mtime >= mtimecmp`) in `Clint.v` are unsigned. To prevent dropped interrupts when `mtimecmp` is close to `2^64 - 1` and `mtime` rolls over to 0, `Clint.v` latches the match in `mtip` (and samples it into `sampledMtip`), clearing both only on an MMIO write to `mtimecmp` (`0x4000`) or `mtimecmph` (`0x4004`).
 
 6. **Writes to Read-Only Registers Raise `IllegalInst`**:
-   - `MePrevPcc` SCR is read-only
-   - A read from register `c0` to `MePrevPcc` is read-only and hence legal. A write to `MePrevPcc` is illegal.
    - `mip` CSR is read-only (its `MEIP` and `MTIP` bits reflect peripheral interrupt pending registers in `Plic.v` and `Clint.v`)
    - A `CSRRS[I]`/`CSRRC[I]` from register `c0` or immediate value 0 to `mip` is read-only and hence legal. Any CSR instruction that writes `mip` is illegal.
 
