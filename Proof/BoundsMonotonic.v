@@ -225,7 +225,7 @@ Proof.
   induction count as [| m IHm]; intros over accum Hno Hacc Hbound.
   - simpl. unfold evalLetExpr. simpl. lia.
   - simpl. unfold evalLetExpr. simpl.
-    cbn [evalLetExpr readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple
+    cbn [evalLetExpr readField fieldCast fieldIdx id fst eqb readDiffTuple
          finNum Fst Snd evalExpr
          mapDiffTuple Fst Snd snd evalAndBinary fold_left map InvDefault evalFromBit] in *.
     fold evalLetExpr.
@@ -570,7 +570,7 @@ Proof.
   subst bounds.
   apply evalLetPropGen_sound.
   cbn [evalLetPropGen Bounds].
-  cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum].
+  cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum].
   intros lenTrunc HlenTrunc
          clz Hclz
          e_init He_init
@@ -680,7 +680,7 @@ Proof.
   subst B.
   apply evalLetPropGen_sound.
   cbn [evalLetPropGen Bounds].
-  cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum].
+  cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum].
   intros lenTrunc HlenTrunc
          clz Hclz
          e_init He_init
@@ -890,7 +890,7 @@ Proof.
   induction count as [| m IHm]; intros accum.
   - reflexivity.
   - simpl.
-    cbn [evalLetExpr readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple
+    cbn [evalLetExpr readField fieldCast fieldIdx id fst eqb readDiffTuple
          finNum Fst Snd evalExpr
          mapDiffTuple Fst Snd snd evalAndBinary fold_left map InvDefault evalFromBit] in *.
     fold evalLetExpr.
@@ -926,7 +926,7 @@ Proof.
     intro Hlt; unfold readNatToFinType, mkBoolArray;
     change (Z.to_nat (AddrSz - CapBSz)) with sz;
     change (_ <? sz)%nat with true;
-    cbn [evalExpr readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple
+    cbn [evalExpr readField fieldCast fieldIdx id fst eqb readDiffTuple
          finNum Fst Snd mapDiffTuple Fst Snd snd evalAndBinary fold_left map InvDefault evalFromBit
          evalOrBinary orb getDefault];
     rewrite readSameTuple_nth with (d := false);
@@ -949,7 +949,7 @@ Lemma countLeadingZerosLoop_step : forall ni no arr count (accum : bits no),
 Proof.
   intros ni no arr count accum.
   simpl countLeadingZerosLoop.
-  cbn [evalLetExpr readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple
+  cbn [evalLetExpr readField fieldCast fieldIdx id fst eqb readDiffTuple
        finNum Fst Snd evalExpr
        mapDiffTuple Fst Snd snd evalAndBinary fold_left map InvDefault evalFromBit
        evalOrBinary orb getDefault].
@@ -1058,7 +1058,7 @@ Proof.
   subst bounds.
   apply evalLetPropGen_sound.
   cbn [evalLetPropGen Bounds].
-  cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum].
+  cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum].
   intros lenTrunc HlenTrunc
          clz Hclz
          e_init He_init
@@ -1716,7 +1716,7 @@ Proof.
   subst bounds.
   apply evalLetPropGen_sound.
   cbn [evalLetPropGen Bounds].
-  cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum].
+  cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum].
   intros lenTrunc HlenTrunc
          clz Hclz
          e_init He_init
@@ -2985,7 +2985,7 @@ Proof.
   subst bounds.
   apply evalLetPropGen_sound.
   cbn [evalLetPropGen Bounds].
-  cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum].
+  cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum].
   intros lenTrunc HlenTrunc
          clz Hclz
          e_init He_init
@@ -3255,7 +3255,7 @@ Proof.
   subst bounds.
   apply evalLetPropGen_sound.
   cbn [evalLetPropGen Bounds].
-  cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum].
+  cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum].
   intros lenTrunc HlenTrunc
          clz Hclz
          e_init He_init
@@ -3650,7 +3650,7 @@ Proof.
   subst bounds.
   apply evalLetPropGen_sound.
   cbn [evalLetPropGen Bounds].
-  cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum].
+  cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum].
   intros lenTrunc HlenTrunc
          clz Hclz
          e_init He_init
@@ -3935,7 +3935,7 @@ Proof.
   subst bounds.
   apply evalLetPropGen_sound.
   cbn [evalLetPropGen Bounds].
-  cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum].
+  cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum].
   intros lenTrunc HlenTrunc
          clz Hclz
          e_init He_init
@@ -4318,7 +4318,7 @@ Proof.
   subst bounds.
   apply evalLetPropGen_sound.
   cbn [evalLetPropGen Bounds].
-  cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum].
+  cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum].
   intros lenTrunc HlenTrunc
          clz Hclz
          e_init He_init
@@ -4692,7 +4692,7 @@ Proof.
   induction count as [| count' IHcount']; intros idx accum.
   - reflexivity.
   - simpl countTrailingZerosLoop.
-    cbn [evalLetExpr readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple
+    cbn [evalLetExpr readField fieldCast fieldIdx id fst eqb readDiffTuple
          finNum Fst Snd evalExpr
          mapDiffTuple snd evalAndBinary fold_left map InvDefault evalFromBit
          evalOrBinary orb getDefault].
@@ -4713,7 +4713,7 @@ Lemma countTrailingZerosLoop_step : forall ni no arr count idx (accum : bits no)
 Proof.
   intros ni no arr count idx accum.
   simpl countTrailingZerosLoop.
-  cbn [evalLetExpr readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple
+  cbn [evalLetExpr readField fieldCast fieldIdx id fst eqb readDiffTuple
        finNum Fst Snd evalExpr
        mapDiffTuple snd evalAndBinary fold_left map InvDefault evalFromBit
        evalOrBinary orb getDefault].
@@ -4741,7 +4741,7 @@ Proof.
     change (Z.to_nat AddrSz) with asz in Hlt;
     change (Z.to_nat AddrSz) with asz;
     change (_ <? asz)%nat with true;
-    cbn [evalExpr readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple
+    cbn [evalExpr readField fieldCast fieldIdx id fst eqb readDiffTuple
          finNum Fst Snd mapDiffTuple Fst Snd snd evalAndBinary fold_left map InvDefault evalFromBit
          evalOrBinary orb getDefault];
     rewrite readSameTuple_nth with (d := false);
@@ -4859,7 +4859,7 @@ Proof.
   subst bounds.
   apply evalLetPropGen_sound.
   cbn [evalLetPropGen Bounds].
-  cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum].
+  cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum].
   intros lenTrunc HlenTrunc
          clz Hclz
          e_init He_init
@@ -4955,7 +4955,7 @@ Proof.
   subst bounds.
   apply evalLetPropGen_sound.
   cbn [evalLetPropGen Bounds].
-  cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum].
+  cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum].
   intros lenTrunc HlenTrunc
          clz Hclz
          e_init He_init

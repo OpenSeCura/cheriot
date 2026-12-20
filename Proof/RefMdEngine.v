@@ -249,7 +249,7 @@ Section Results.
   Proof.
     intros [dst [op1 [mOp []]]] inp; subst inp; cbn [Fst Snd].
     rewrite decodeMul_eq.
-    cbn [Fst Snd readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple finNum].
+    cbn [Fst Snd readField fieldCast fieldIdx id fst snd eqb readDiffTuple finNum].
     rewrite !addrToBitD_id.
     change (dataLen W) with Xlen.
     unfold evalMulReqCap; cbn [Fst Snd]; f_equal; f_equal.
@@ -328,7 +328,7 @@ Section Results.
   Proof.
     intros [dst [op1 [dOp []]]] inp; subst inp; cbn [Fst Snd].
     rewrite decodeDiv_eq.
-    cbn [Fst Snd readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple finNum].
+    cbn [Fst Snd readField fieldCast fieldIdx id fst snd eqb readDiffTuple finNum].
     rewrite !addrToBitD_id.
     change (dataLen W) with Xlen.
     unfold evalDivReqCap; cbn [Fst Snd]; f_equal; f_equal.
@@ -366,7 +366,7 @@ Section Results.
     cbv zeta in E; unfold IterTargetSteps in E; rewrite E, PureSharedOut_res.
     subst inp; destruct req as [dst [op1 [mdOp []]]]; cbn [Fst Snd].
     rewrite decodeShared_eq.
-    cbn [Fst Snd readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple finNum].
+    cbn [Fst Snd readField fieldCast fieldIdx id fst snd eqb readDiffTuple finNum].
     rewrite !addrToBitD_id.
     unfold evalMulDivReqCap; cbn [Fst Snd]; f_equal; f_equal.
     rewrite specMulDiv_cases; destruct (mdTagMul mdOp); change (dataLen W) with Xlen.

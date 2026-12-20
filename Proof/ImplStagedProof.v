@@ -199,14 +199,14 @@ Section GenericIterativeHardwareProof.
       IterStateAtStep inp 0%nat s'.
   Proof.
     intros env inp [busy [stepsRem [st []]]] s' ret Hidle Hsem.
-    cbn [Fst Snd readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple finNum] in Hidle.
+    cbn [Fst Snd readField fieldCast fieldIdx id fst snd eqb readDiffTuple finNum] in Hidle.
     subst busy.
     pose proof (InversionActionPropGen Hsem) as Hinv.
     unfold stagedIterEnq, stagedWorkRegPath, stagedIterTree in Hinv.
     revert Hinv; cbn -[toAction stepsSz].
     rewrite evalActionPropGen_toAction; cbn -[toAction stepsSz].
     rewrite evalActionPropGen_toAction; cbn -[stepsSz]; intros [<- <-].
-    unfold IterStateAtStep, IterTargetSteps; cbn [Fst Snd readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple finNum StageValAt].
+    unfold IterStateAtStep, IterTargetSteps; cbn [Fst Snd readField fieldCast fieldIdx id fst snd eqb readDiffTuple finNum StageValAt].
     split; [reflexivity | split; [lia | split; [lia | reflexivity]]].
   Qed.
 
@@ -224,7 +224,7 @@ Section GenericIterativeHardwareProof.
   Proof.
     intros env inp m [busy [stepsRem [st []]]] s' ret
            [Hbusy [Hle [Hrem Hst]]] Hlt Hsem.
-    cbn [Fst Snd readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple finNum] in Hbusy, Hrem, Hst.
+    cbn [Fst Snd readField fieldCast fieldIdx id fst snd eqb readDiffTuple finNum] in Hbusy, Hrem, Hst.
     subst busy st.
     assert (Hsz_pos : 0 < stepsSz) by apply iterStepsSz_pos.
     assert (H2 : 2 <= 2 ^ stepsSz)
@@ -244,7 +244,7 @@ Section GenericIterativeHardwareProof.
     change (negb (Zmod.eqb stepsRem (Zmod.of_Z (2 ^ stepsSz) 0))) with (negb (Zmod.eqb stepsRem 0%Zmod)).
     rewrite Hnz; cbn -[toAction Sub stepsSz].
     rewrite evalActionPropGen_toAction; cbn -[Sub stepsSz]; intros [<- <-].
-    unfold IterStateAtStep; cbn [Fst Snd readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple finNum StageValAt].
+    unfold IterStateAtStep; cbn [Fst Snd readField fieldCast fieldIdx id fst snd eqb readDiffTuple finNum StageValAt].
     split; [reflexivity | split; [lia | split; [| reflexivity]]].
     rewrite evalExpr_Sub_Bit; [| exact Hsz_pos | cbn -[stepsSz bits.of_Z]; rewrite Hu1; lia].
     cbn -[stepsSz bits.of_Z]; rewrite Hu1.
@@ -269,7 +269,7 @@ Section GenericIterativeHardwareProof.
   Proof.
     intros env inp [busy [stepsRem [st []]]] s' optOut Hspec
            [Hbusy [_ [Hrem Hst]]] Hsem.
-    cbn [Fst Snd readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple finNum] in Hbusy, Hrem, Hst.
+    cbn [Fst Snd readField fieldCast fieldIdx id fst snd eqb readDiffTuple finNum] in Hbusy, Hrem, Hst.
     subst busy st.
     assert (Hsz_pos : 0 < stepsSz) by apply iterStepsSz_pos.
     assert (Hz : Zmod.eqb stepsRem 0%Zmod = true).
@@ -297,7 +297,7 @@ Section GenericIterativeHardwareProof.
       s' @% "busy" = false.
   Proof.
     intros env inp [busy [stepsRem [st []]]] s' ret [Hbusy [_ [Hrem Hst]]] Hsem.
-    cbn [Fst Snd readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple finNum] in Hbusy, Hrem, Hst.
+    cbn [Fst Snd readField fieldCast fieldIdx id fst snd eqb readDiffTuple finNum] in Hbusy, Hrem, Hst.
     subst busy st.
     assert (Hsz_pos : 0 < stepsSz) by apply iterStepsSz_pos.
     assert (Hz : Zmod.eqb stepsRem 0%Zmod = true).

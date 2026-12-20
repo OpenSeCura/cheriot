@@ -601,8 +601,8 @@ Definition PhysicalCsrTable := [
   {| csrName := "mie"       ; csrAddr := 0x304 ; csrReadNoAsr := false ; csrWriteNoAsr := false ; csrInit := 0 |} ;
   {| csrName := "mcause"    ; csrAddr := 0x342 ; csrReadNoAsr := false ; csrWriteNoAsr := false ; csrInit := 0 |} ;
   {| csrName := "mtval"     ; csrAddr := 0x343 ; csrReadNoAsr := false ; csrWriteNoAsr := false ; csrInit := 0 |} ;
-  {| csrName := "mshwm"     ; csrAddr := 0xbc1 ; csrReadNoAsr := true  ; csrWriteNoAsr := true  ; csrInit := 0 |} ;
-  {| csrName := "mshwmb"    ; csrAddr := 0xbc2 ; csrReadNoAsr := true  ; csrWriteNoAsr := true  ; csrInit := 0 |}
+  {| csrName := "mshwm"     ; csrAddr := 0xbc1 ; csrReadNoAsr := false ; csrWriteNoAsr := false ; csrInit := 0 |} ;
+  {| csrName := "mshwmb"    ; csrAddr := 0xbc2 ; csrReadNoAsr := false ; csrWriteNoAsr := false ; csrInit := 0 |}
 ].
 
 (* Virtual CSRs have no backing register: reads are synthesised and writes are dropped.

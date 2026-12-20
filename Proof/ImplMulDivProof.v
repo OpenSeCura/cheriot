@@ -392,7 +392,7 @@ Section ParameterizedStageArithmetic.
     assert (Hi_eq3 : d - Z.of_nat i = Z.of_nat (S k)) by (unfold d, i; lia).
     assert (Hi_eq4 : Z.of_nat i = d - Z.of_nat (S k)) by (unfold d, i; lia).
     cbn [evalLetExpr mulBitStep].
-    cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum Fst Snd].
+    cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum Fst Snd].
     change (evalExpr (Const type (Bit d) (bits.of_Z d (d - 1)))) with (bits.of_Z d (d - 1)).
     split.
     - apply (sll_1_iter_mod op1 shiftOp1 k Hd Hshift).
@@ -450,7 +450,7 @@ Section ParameterizedStageArithmetic.
   Proof.
     induction k as [| k' IH]; intros op1 extOp2 initMulAcc c Hk Hinit out; unfold out; clear out.
     - simpl.
-      cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum Fst Snd].
+      cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum Fst Snd].
       change (evalExpr (Const type (Bit d) (bits.of_Z d (d - 1)))) with (bits.of_Z d (d - 1)).
       replace (Z.of_nat 0) with 0 by reflexivity.
       replace (d - 0) with d by lia.
@@ -514,7 +514,7 @@ Section ParameterizedStageArithmetic.
     assert (Hi_eq3 : d - Z.of_nat i = Z.of_nat (S k)) by (unfold d, i; lia).
     assert (Hi_eq4 : Z.of_nat i = d - Z.of_nat (S k)) by (unfold d, i; lia).
     cbn [evalLetExpr divBitStep].
-    cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum Fst Snd].
+    cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum Fst Snd].
     change (evalExpr (Const type (Bit d) (bits.of_Z d (d - 1)))) with (bits.of_Z d (d - 1)).
     split; [apply (sll_1_iter_mod mag1 shiftMag1 k Hd Hshift) |].
     set (bit_i_D := evalExpr (And [ Srl (Var type (Bit d) shiftMag1) (Var type (Bit d) (bits.of_Z d (d - 1))) ; $1 ])).
@@ -620,7 +620,7 @@ Section ParameterizedStageArithmetic.
     assert (Hi_eq3 : d - Z.of_nat i = Z.of_nat (S k)) by (unfold d, i; lia).
     assert (Hi_eq4 : Z.of_nat i = d - Z.of_nat (S k)) by (unfold d, i; lia).
     cbn [evalLetExpr divBitStep].
-    cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst eqb readDiffTuple finNum Fst Snd].
+    cbv [readField fieldCast fieldIdx id fst eqb readDiffTuple finNum Fst Snd].
     change (evalExpr (Const type (Bit d) (bits.of_Z d (d - 1)))) with (bits.of_Z d (d - 1)).
     split; [apply (sll_1_iter_mod mag1 shiftMag1 k Hd Hshift) |].
     set (bit_i_D := evalExpr (And [ Srl (Var type (Bit d) shiftMag1) (Var type (Bit d) (bits.of_Z d (d - 1))) ; $1 ])).
@@ -712,7 +712,7 @@ Section ParameterizedStageArithmetic.
   Proof.
     induction k as [| k' IH]; intros mag1 mag2 Hk out; unfold out; clear out.
     - cbn [divMultiStep evalLetExpr].
-      cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple finNum Fst Snd mapDiffTuple].
+      cbv [readField fieldCast fieldIdx id fst snd eqb readDiffTuple finNum Fst Snd mapDiffTuple].
       cbn [evalExpr Fst Snd snd mapDiffTuple].
       replace (Z.of_nat 0) with 0 by reflexivity.
       replace (d - 0) with d by lia.
@@ -1041,7 +1041,7 @@ Section ParameterizedStageArithmetic.
     cbn [evalExpr] in Hprod.
     unfold mulFinishStage.
     cbn [evalLetExpr].
-    cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple
+    cbv [readField fieldCast fieldIdx id fst snd eqb readDiffTuple
          updDiffTuple finNum Fst Snd mapDiffTuple] in *.
     cbn [evalExpr Fst Snd snd mapDiffTuple] in *.
     rewrite <- Hprod.
@@ -1122,12 +1122,12 @@ Section ParameterizedStageArithmetic.
     pose proof (divMultiStep_at_width mag1 mag2) as [Hquot Hrem].
     unfold divFinishStage, PureDivOut, PureDivide, SpecDiv.
     cbn [evalLetExpr].
-    cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple
+    cbv [readField fieldCast fieldIdx id fst snd eqb readDiffTuple
          updDiffTuple finNum Fst Snd mapDiffTuple] in *.
     fold isUnsigned isRem op1 op2 op1Neg op2Neg op2Zero remNeg mag1 mag2.
     rewrite Hquot, Hrem.
     cbn [evalExpr Fst Snd snd mapDiffTuple].
-    cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple
+    cbv [readField fieldCast fieldIdx id fst snd eqb readDiffTuple
          updDiffTuple finNum Fst Snd mapDiffTuple].
     fold isUnsigned isRem op1 op2 op1Neg op2Neg op2Zero remNeg mag1 mag2.
     f_equal.
@@ -1283,10 +1283,10 @@ Section ParameterizedStageArithmetic.
 
   Local Ltac simp_goal_struct :=
     cbn [ZeroExtend evalExpr Fst Snd snd mapDiffTuple];
-    cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple
+    cbv [readField fieldCast fieldIdx id fst snd eqb readDiffTuple
          updDiffTuple finNum Fst Snd mapDiffTuple];
     cbn [ZeroExtend evalExpr Fst Snd snd mapDiffTuple];
-    cbv [readDiffTupleStr getFinStructOption String.eqb Ascii.eqb fst snd eqb readDiffTuple
+    cbv [readField fieldCast fieldIdx id fst snd eqb readDiffTuple
          updDiffTuple finNum Fst Snd mapDiffTuple].
 
   Lemma projSharedMulInp_tuple : forall isMul isHigh op1Signed op2Signed isUnsigned isRem op1 op2,
