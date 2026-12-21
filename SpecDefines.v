@@ -998,6 +998,7 @@ Definition AluControl := STRUCT_TYPE {
   (* ComparatorTopOrRep *)
   "ComparatorTopOrRep_checkLte" :: Bool ;
   "ComparatorTopOrRep_addr_AdderBeforeBoundsCheck" :: Bool ;
+  (* ComparatorTopOrRep_addr_AdderBeforeBoundsCheckFull = CSetBounds *)
   "ComparatorTopOrRep_addr_AdderAccessEnd" :: Bool ;
   (* ComparatorTopOrRep_addr_cs2Addr = SealOrSetAddr *)
   (* ComparatorTopOrRep_addr_cs1OType = Unseal *)

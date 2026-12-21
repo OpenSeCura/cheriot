@@ -127,9 +127,9 @@ CSetBounds
 * CSetBoundsRoundDown cd, cs1, rs2
 * CSetBoundsImm cd, cs1, zimm12
     Functional Units:
-      a) AdderBeforeBoundsCheck (computing requested top address cs1.addr + rs2 / zimm12)
+      a) AdderBeforeBoundsCheck (computing non-wrapping 33-bit requested top address cs1.addr + rs2 / zimm12)
       b) Bounds (computing compressed bounds Bounds.base, Bounds.top, Bounds.cE)
-      c) ComparatorTopOrRep (verifying requested top AdderBeforeBoundsCheck <= cs1.top)
+      c) ComparatorTopOrRep (verifying requested top AdderBeforeBoundsCheck[32:0] <= cs1.top)
       d) ComparatorBase (verifying requested base >= cs1.base)
       e) AddrBoundsCheck (ands the two comparator outputs and checks unsealed cs1)
       f) BoundsTag (checking if bounds are exact when CSetBoundsExact is used)
@@ -380,6 +380,8 @@ Fence
 2. FUNCTIONAL UNIT/RESOURCE MAPPING
 -------------------------------------------------------------------------------
 AdderBeforeBoundsCheck:
+  Outputs: AddrSz + 1 bits (non-wrapping sum; low AddrSz bits used as wrapped address,
+           full AddrSz + 1 bits used by CSetBounds)
   - ADD : Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetBounds, Cjalr, Load, Store
   base: pcc.addr (Branch, Cjal, AuiPcc),
         cs1.addr (AuiCgp, CIncAddr, CSetBounds, Cjalr, Load, Store)
@@ -479,7 +481,8 @@ ComparatorTopOrRep:
   Outputs: lt, eq
   - LTEUnsigned : CTestSubset, CSetBounds, Load, Store
   - LTUnsigned  : Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr, Seal, Unseal
-  addr: AdderBeforeBoundsCheck (Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetBounds),
+  addr: AdderBeforeBoundsCheck[31:0] (Branch, Cjal, AuiPcc, AuiCgp, CIncAddr),
+        AdderBeforeBoundsCheck[32:0] (CSetBounds),
         AdderAccessEnd (Load, Store),
         cs2.addr (Seal, CSetAddr), cs1.otype (Unseal), cs2.top (CTestSubset)
   topRep: AdderBeforeRepCheck (Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr),
@@ -728,7 +731,8 @@ Section DecodeInstGroup.
         Or [ ##group`"CTestSubset"; ##group`"CSetBounds"; ##group`"Load"; ##group`"Store" ] ;
       "ComparatorTopOrRep_addr_AdderBeforeBoundsCheck" ::=
         Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc"; ##group`"AuiCgp";
-              ##group`"CIncAddr"; ##group`"CSetBounds" ] ;
+              ##group`"CIncAddr" ] ;
+      (* "ComparatorTopOrRep_addr_AdderBeforeBoundsCheckFull" ::= ##group`"CSetBounds" ; *)
       "ComparatorTopOrRep_addr_AdderAccessEnd" ::= Or [ ##group`"Load"; ##group`"Store" ] ;
       (* "ComparatorTopOrRep_addr_cs2Addr" ::= Or [ ##group`"Seal"; ##group`"CSetAddr" ] ; *)
       (* "ComparatorTopOrRep_addr_cs1OType" ::= ##group`"Unseal" ; *)
@@ -937,8 +941,8 @@ End GetFunctionalUnits.
 Section FunctionalUnits.
   Variable ty : Kind -> Type.
 
-  Definition AdderBeforeBoundsCheck (base offset : ty Addr) : LetExpr ty Addr :=
-    LetE sum : Addr <- Add [ #base; #offset ];
+  Definition AdderBeforeBoundsCheck (base offset : ty Addr) : LetExpr ty (Bit (AddrSz + 1)) :=
+    LetE sum : Bit (AddrSz + 1) <- Add [ ZeroExtend 1 #base; ZeroExtend 1 #offset ];
     RetE #sum.
 
   (* Exclusive end of an access of 2^lgSize bytes starting at addr; it is computed with two extra

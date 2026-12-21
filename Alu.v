@@ -96,11 +96,12 @@ Section Alu.
           (##aluControl`"AdderBeforeBoundsCheck_offset_zimm12", #zimm12) ;
           (##aluControl`"Store", #store_imm) ]
         #simm12 ;
-    LETE AdderBeforeBoundsCheckOut : Addr <-
+    LETE AdderBeforeBoundsCheckOut : Bit (AddrSz + 1) <-
       AdderBeforeBoundsCheck AdderBeforeBoundsCheck_base AdderBeforeBoundsCheck_offset ;
+    LetE AdderBeforeBoundsCheckAddr : Addr <- TruncLsb 1 AddrSz #AdderBeforeBoundsCheckOut ;
 
     LETE AdderAccessEndOut : Bit (AddrSz + 2) <-
-      AdderAccessEnd AdderBeforeBoundsCheckOut memSize ;
+      AdderAccessEnd AdderBeforeBoundsCheckAddr memSize ;
 
     LetE AdderToOutput_base : Bit Xlen <-
       caseDefault (k := Bit Xlen) [
@@ -136,7 +137,8 @@ Section Alu.
     LetE ComparatorTopOrRep_addr : Bit (AddrSz + 2) <-
       caseDefault (k := Bit (AddrSz + 2)) [
           (##aluControl`"ComparatorTopOrRep_addr_AdderBeforeBoundsCheck",
-           ZeroExtendTo (AddrSz + 2) #AdderBeforeBoundsCheckOut) ;
+           ZeroExtendTo (AddrSz + 2) #AdderBeforeBoundsCheckAddr) ;
+          (##aluControl`"CSetBounds", ZeroExtend 1 #AdderBeforeBoundsCheckOut) ;
           (##aluControl`"ComparatorTopOrRep_addr_AdderAccessEnd", #AdderAccessEndOut) ;
           (##aluControl`"SealOrSetAddr", ZeroExtendTo (AddrSz + 2) #cs2Addr) ;
           (##aluControl`"Unseal", ZeroExtendTo (AddrSz + 2) #cs1OType) ]
@@ -153,7 +155,7 @@ Section Alu.
     LetE ComparatorBase_addr : Bit (AddrSz + 1) <-
       caseDefault (k := Bit (AddrSz + 1)) [
           (##aluControl`"ComparatorBase_addr_AdderBeforeBoundsCheck",
-           ZeroExtendTo (AddrSz + 1) #AdderBeforeBoundsCheckOut) ;
+           ZeroExtendTo (AddrSz + 1) #AdderBeforeBoundsCheckAddr) ;
           (##aluControl`"SealOrSetAddr", ZeroExtendTo (AddrSz + 1) #cs2Addr) ;
           (##aluControl`"Unseal", ZeroExtendTo (AddrSz + 1) #cs1OType) ;
           (##aluControl`"CTestSubset", #cs2Base) ]
@@ -238,7 +240,7 @@ Section Alu.
     LetE cjalrEcap : ECap <- ##CjalrUnitOut`"ecap" ;
     LetE cjalrIntStatus : Option Bool <- ##CjalrUnitOut`"interruptStatus" ;
     LETE ControlFlowOut : Option CfPayload <-
-      ControlFlow isMret isCjal isCjalr isBranch isCond AdderBeforeBoundsCheckOut
+      ControlFlow isMret isCjal isCjalr isBranch isCond AdderBeforeBoundsCheckAddr
                   AddrBoundsCheckOut cjalrTag cjalrEcap cjalrIntStatus pccTag pccECap inst ;
 
     LetE Reg_tag : Bool <-
@@ -270,7 +272,7 @@ Section Alu.
 
     LetE Reg_addr : Addr <-
       caseDefault (k := Addr) [
-          (##aluControl`"Reg_addr_AdderBeforeBoundsCheck", #AdderBeforeBoundsCheckOut) ;
+          (##aluControl`"Reg_addr_AdderBeforeBoundsCheck", #AdderBeforeBoundsCheckAddr) ;
           (##aluControl`"Reg_addr_ComparatorGeneralLt",
            ZeroExtendTo Xlen (ToBit (##ComparatorGeneralOut`"cond"))) ;
           (##aluControl`"Reg_addr_Shifter", #ShifterOut) ;
@@ -297,7 +299,7 @@ Section Alu.
     LETE ExceptionRes : Option ExceptionInfo <-
       ExceptionUnit ecall ebreak isLoad isStore
                     fetchExc decodeExc inst
-                    cs1Tag cs1ECap AddrBoundsCheckOut AdderBeforeBoundsCheckOut ;
+                    cs1Tag cs1ECap AddrBoundsCheckOut AdderBeforeBoundsCheckAddr ;
     LETE NonMemExceptionRes : Bool <-
       NonMemException ecall ebreak fetchExc decodeExc ;
 
