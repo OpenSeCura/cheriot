@@ -96,8 +96,10 @@ Section Alu.
           (##aluControl`"AdderBeforeBoundsCheck_offset_zimm12", #zimm12) ;
           (##aluControl`"Store", #store_imm) ]
         #simm12 ;
+    LetE AdderBeforeBoundsCheck_clearLsb : Bool <- ##aluControl`"Cjalr" ;
     LETE AdderBeforeBoundsCheckOut : Bit (AddrSz + 1) <-
-      AdderBeforeBoundsCheck AdderBeforeBoundsCheck_base AdderBeforeBoundsCheck_offset ;
+      AdderBeforeBoundsCheck AdderBeforeBoundsCheck_clearLsb
+                             AdderBeforeBoundsCheck_base AdderBeforeBoundsCheck_offset ;
     LetE AdderBeforeBoundsCheckAddr : Addr <- TruncLsb 1 AddrSz #AdderBeforeBoundsCheckOut ;
 
     LETE AdderAccessEndOut : Bit (AddrSz + 2) <-
@@ -196,7 +198,7 @@ Section Alu.
                         ComparatorGeneral_checkEq ComparatorGeneral_invertRes
                         ComparatorGeneral_op1 ComparatorGeneral_op2 ;
 
-    LETE CjalrUnitOut : CjalrUnitRes <- CjalrUnit cs1 inst ;
+    LETE CjalrUnitOut : CjalrUnitRes <- CjalrUnit AddrBoundsCheckOut cs1 inst ;
 
     LetE Logical_op1 : Bit Xlen <- #cs1Addr ;
     LetE Logical_op2 : Bit Xlen <-
@@ -232,7 +234,7 @@ Section Alu.
 
     LetE isMret : Bool <- ##aluControl`"ControlFlow_isMret" ;
     LetE isCjal : Bool <- ##aluControl`"Cjal" ;
-    LetE isCjalr : Bool <- ##aluControl`"ControlFlow_isCjalr" ;
+    LetE isCjalr : Bool <- ##aluControl`"Cjalr" ;
     LetE isBranch : Bool <- ##aluControl`"Branch" ;
     LetE isCond : Bool <- ##ComparatorGeneralOut`"cond" ;
 

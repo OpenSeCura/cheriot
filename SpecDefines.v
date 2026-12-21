@@ -941,6 +941,7 @@ Definition RegReadIn := STRUCT_TYPE {
 
 Definition AluControl := STRUCT_TYPE {
   (* AdderBeforeBoundsCheck *)
+  (* AdderBeforeBoundsCheck_clearLsb = Cjalr *)
   (* AdderBeforeBoundsCheck_base_isPccAddrNotCs1Addr = BranchOrCjalOrAuiPcc *)
   (* AdderBeforeBoundsCheck_offset_bimm12 = Branch *)
   (* AdderBeforeBoundsCheck_offset_jimm20 = Cjal *)
@@ -1047,7 +1048,7 @@ Definition AluControl := STRUCT_TYPE {
   (* ControlFlow *)
   "ControlFlow_isMret" :: Bool ;
   (* ControlFlow_isCjal = Cjal *)
-  "ControlFlow_isCjalr" :: Bool ;
+  (* ControlFlow_isCjalr = Cjalr *)
   (* ControlFlow_isBranch = Branch *)
 
   (* ScrCsr *)
@@ -1095,6 +1096,7 @@ Definition AluControl := STRUCT_TYPE {
   (* Common Expressions *)
   "Branch" :: Bool ;
   "Cjal" :: Bool ;
+  "Cjalr" :: Bool ;
   "Load" :: Bool ;
   "Store" :: Bool ;
   "ECall" :: Bool ;

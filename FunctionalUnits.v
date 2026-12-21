@@ -107,12 +107,18 @@ Cjalr
     Note: executeNonSequential seals cOType of link capability when cd = c1 / cra
     Note: This doesn't generate exceptions; just clears tag.
           The new MePrevPcc can help identify caller
-    Note: ControlFlow clears bit 0 of the jump target (cs1.addr + simm12)
+    Note: AdderBeforeBoundsCheck clears bit 0 of the jump target (cs1.addr + simm12) when clearLsb is set
     Functional Units:
-      a) AdderBeforeBoundsCheck (computing jump target address cs1.addr + simm12)
+      a) AdderBeforeBoundsCheck (computing jump target address (cs1.addr + simm12) & ~1 with clearLsb)
       b) AdderToOutput (computing return link address PC + 2 / PC + 4)
-      c) CjalrUnit (sentry legality / unsealing check unit)
-      d) ControlFlow (creates CfPayload from CjalrUnit.tag, CjalrUnit.ecap, CjalrUnit.interruptStatus and AdderBeforeBoundsCheck)
+      c) AdderBeforeRepCheck (computing representable upper limit address cs1.base + {1 << cs1.exp, 9'b0})
+      d) ComparatorTopOrRep (checking representable upper limit
+                             AdderBeforeBoundsCheck[31:0] < AdderBeforeRepCheck)
+      e) ComparatorBase (checking representable lower limit AdderBeforeBoundsCheck[31:0] >= cs1.base)
+      f) AddrBoundsCheck (ands the two comparator outputs and checks unsealed cs1)
+      g) CjalrUnit (sentry legality / unsealing check; uses AddrBoundsCheck for unsealed cs1,
+                    and requires imm == 0 and cs1.addr[0] == 0 for sealed sentries)
+      h) ControlFlow (creates CfPayload from CjalrUnit.tag, CjalrUnit.ecap, CjalrUnit.interruptStatus and AdderBeforeBoundsCheck)
 
 CTestSubset
 * CTestSubset rd, cs1, cs2
@@ -382,9 +388,10 @@ Fence
 AdderBeforeBoundsCheck:
   Outputs: AddrSz + 1 bits (non-wrapping sum; low AddrSz bits used as wrapped address,
            full AddrSz + 1 bits used by CSetBounds)
-  - ADD : Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetBounds, Cjalr, Load, Store
+  - ADD      : Branch, Cjal, Cjalr, AuiPcc, AuiCgp, CIncAddr, CSetBounds, Load, Store
+  - ClearLsb : Cjalr
   base: pcc.addr (Branch, Cjal, AuiPcc),
-        cs1.addr (AuiCgp, CIncAddr, CSetBounds, Cjalr, Load, Store)
+        cs1.addr (Cjalr, AuiCgp, CIncAddr, CSetBounds, Load, Store)
   offset: bimm12 (Branch), jimm20 (Cjal), uimm20_11 (AuiPcc, AuiCgp),
         cs2.addr (CIncAddr & !isImm, CSetBounds & !isImm),
         zimm12 (CSetBounds & isImm),
@@ -415,6 +422,7 @@ ComparatorGeneral:
 CjalrUnit:
   Outputs: tag, ecap, interruptStatus
   - CheckSentryAndUnseal : Cjalr
+  inBounds: AddrBoundsCheck (Cjalr)
   cs1: cs1 (Cjalr)
   inst: inst (Cjalr)
 
@@ -473,41 +481,41 @@ Shifter:
   shamt: cs2.addr (Shift & !isImm), shamt (Shift & isImm)
 
 AdderBeforeRepCheck:
-  - ADD : Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr
-  base: pcc.base (Branch, Cjal, AuiPcc), cs1.base (AuiCgp, CIncAddr, CSetAddr)
-  exp: pcc.exp (Branch, Cjal, AuiPcc), cs1.exp (AuiCgp, CIncAddr, CSetAddr)
+  - ADD : Branch, Cjal, Cjalr, AuiPcc, AuiCgp, CIncAddr, CSetAddr
+  base: pcc.base (Branch, Cjal, AuiPcc), cs1.base (Cjalr, AuiCgp, CIncAddr, CSetAddr)
+  exp: pcc.exp (Branch, Cjal, AuiPcc), cs1.exp (Cjalr, AuiCgp, CIncAddr, CSetAddr)
 
 ComparatorTopOrRep:
   Outputs: lt, eq
   - LTEUnsigned : CTestSubset, CSetBounds, Load, Store
-  - LTUnsigned  : Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr, Seal, Unseal
-  addr: AdderBeforeBoundsCheck[31:0] (Branch, Cjal, AuiPcc, AuiCgp, CIncAddr),
+  - LTUnsigned  : Branch, Cjal, Cjalr, AuiPcc, AuiCgp, CIncAddr, CSetAddr, Seal, Unseal
+  addr: AdderBeforeBoundsCheck[31:0] (Branch, Cjal, Cjalr, AuiPcc, AuiCgp, CIncAddr),
         AdderBeforeBoundsCheck[32:0] (CSetBounds),
         AdderAccessEnd (Load, Store),
         cs2.addr (Seal, CSetAddr), cs1.otype (Unseal), cs2.top (CTestSubset)
-  topRep: AdderBeforeRepCheck (Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr),
+  topRep: AdderBeforeRepCheck (Branch, Cjal, Cjalr, AuiPcc, AuiCgp, CIncAddr, CSetAddr),
         cs2.top (Seal, Unseal), cs1.top (CTestSubset, CSetBounds, Load, Store)
 
 ComparatorBase:
-  - GTEUnsigned : Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Seal, Unseal, Load, Store,
+  - GTEUnsigned : Branch, Cjal, Cjalr, AuiPcc, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Seal, Unseal, Load, Store,
                   CTestSubset
-  addr: AdderBeforeBoundsCheck (Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, Load, Store),
+  addr: AdderBeforeBoundsCheck (Branch, Cjal, Cjalr, AuiPcc, AuiCgp, CIncAddr, Load, Store),
         cs2.addr (Seal, CSetAddr), cs1.otype (Unseal), cs2.base (CTestSubset), cs1.addr (CSetBounds)
   base: pcc.base (Branch, Cjal, AuiPcc),
         cs2.base (Seal, Unseal),
-        cs1.base (AuiCgp, CIncAddr, CSetAddr, CTestSubset, CSetBounds, Load, Store)
+        cs1.base (Cjalr, AuiCgp, CIncAddr, CSetAddr, CTestSubset, CSetBounds, Load, Store)
 
 AddrBoundsCheck:
-  - CheckInBoundsAndUnsealed : Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store, Seal, Unseal
+  - CheckInBoundsAndUnsealed : Branch, Cjal, Cjalr, AuiPcc, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store, Seal, Unseal
   tag: pcc.tag (Branch, Cjal, AuiPcc),
-        cs1.tag (AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store, Seal, Unseal)
+        cs1.tag (Cjalr, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store, Seal, Unseal)
   topLt: ComparatorTopOrRep.lt
-        (Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store, Seal, Unseal)
+        (Branch, Cjal, Cjalr, AuiPcc, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store, Seal, Unseal)
   baseGe: ComparatorBase
-        (Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store, Seal, Unseal)
+        (Branch, Cjal, Cjalr, AuiPcc, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store, Seal, Unseal)
   ecap: pcc.ecap (Branch, Cjal, AuiPcc),
         cs2.ecap (Seal, Unseal),
-        cs1.ecap (AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store)
+        cs1.ecap (Cjalr, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store)
 
 CapSubset:
   - Subset : CTestSubset
@@ -668,6 +676,7 @@ Section DecodeInstGroup.
 
   Definition decodeInstGroup : LetExpr ty AluControl :=
     RetE (STRUCT {
+      (* "AdderBeforeBoundsCheck_clearLsb" ::= ##group`"Cjalr" ; *)
       (* "AdderBeforeBoundsCheck_base_isPccAddrNotCs1Addr" ::=
         Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc" ] ; *)
       (* "AdderBeforeBoundsCheck_offset_bimm12" ::= ##group`"Branch" ; *)
@@ -730,7 +739,7 @@ Section DecodeInstGroup.
       "ComparatorTopOrRep_checkLte" ::=
         Or [ ##group`"CTestSubset"; ##group`"CSetBounds"; ##group`"Load"; ##group`"Store" ] ;
       "ComparatorTopOrRep_addr_AdderBeforeBoundsCheck" ::=
-        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc"; ##group`"AuiCgp";
+        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"Cjalr"; ##group`"AuiPcc"; ##group`"AuiCgp";
               ##group`"CIncAddr" ] ;
       (* "ComparatorTopOrRep_addr_AdderBeforeBoundsCheckFull" ::= ##group`"CSetBounds" ; *)
       "ComparatorTopOrRep_addr_AdderAccessEnd" ::= Or [ ##group`"Load"; ##group`"Store" ] ;
@@ -738,7 +747,7 @@ Section DecodeInstGroup.
       (* "ComparatorTopOrRep_addr_cs1OType" ::= ##group`"Unseal" ; *)
       (* "ComparatorTopOrRep_addr_cs2Top" ::= ##group`"CTestSubset" ; *)
       "ComparatorTopOrRep_topRep_AdderBeforeRepCheck" ::=
-        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc"; ##group`"AuiCgp";
+        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"Cjalr"; ##group`"AuiPcc"; ##group`"AuiCgp";
               ##group`"CIncAddr"; ##group`"CSetAddr" ] ;
       (* "ComparatorTopOrRep_topRep_cs2Top" ::=
         Or [ ##group`"Seal"; ##group`"Unseal" ] ; *)
@@ -746,7 +755,7 @@ Section DecodeInstGroup.
         Or [ ##group`"CTestSubset"; ##group`"CSetBounds"; ##group`"Load"; ##group`"Store" ] ; *)
 
       "ComparatorBase_addr_AdderBeforeBoundsCheck" ::=
-        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc"; ##group`"AuiCgp";
+        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"Cjalr"; ##group`"AuiPcc"; ##group`"AuiCgp";
               ##group`"CIncAddr"; ##group`"Load"; ##group`"Store" ] ;
       (* "ComparatorBase_addr_cs2Addr" ::= Or [ ##group`"Seal"; ##group`"CSetAddr" ] ; *)
       (* "ComparatorBase_addr_cs1OType" ::= ##group`"Unseal" ; *)
@@ -757,8 +766,8 @@ Section DecodeInstGroup.
       (* "ComparatorBase_base_cs2Base" ::=
         Or [ ##group`"Seal"; ##group`"Unseal" ] ; *)
       (* "ComparatorBase_base_cs1Base" ::=
-        Or [ ##group`"AuiCgp"; ##group`"CIncAddr"; ##group`"CSetAddr"; ##group`"CTestSubset";
-              ##group`"CSetBounds"; ##group`"Load"; ##group`"Store" ] ; *)
+        Or [ ##group`"Cjalr"; ##group`"AuiCgp"; ##group`"CIncAddr"; ##group`"CSetAddr";
+              ##group`"CTestSubset"; ##group`"CSetBounds"; ##group`"Load"; ##group`"Store" ] ; *)
 
       (* "AddrBoundsCheck_tag_isPccTagNotCs1Tag" ::=
         Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc" ] ; *)
@@ -767,8 +776,8 @@ Section DecodeInstGroup.
       (* "AddrBoundsCheck_ecap_cs2ECap" ::=
         Or [ ##group`"Seal"; ##group`"Unseal" ] ; *)
       (* "AddrBoundsCheck_ecap_cs1ECap" ::=
-        Or [ ##group`"AuiCgp"; ##group`"CIncAddr"; ##group`"CSetAddr"; ##group`"CSetBounds";
-              ##group`"Load"; ##group`"Store" ] ; *)
+        Or [ ##group`"Cjalr"; ##group`"AuiCgp"; ##group`"CIncAddr"; ##group`"CSetAddr";
+              ##group`"CSetBounds"; ##group`"Load"; ##group`"Store" ] ; *)
 
       (* "EncodeCap_ecap_isCs2EcapNotCs1Ecap" ::= ##group`"Store" ; *)
 
@@ -788,7 +797,7 @@ Section DecodeInstGroup.
 
       "ControlFlow_isMret" ::= ##group`"Mret" ;
       (* "ControlFlow_isCjal" ::= ##group`"Cjal" ; *)
-      "ControlFlow_isCjalr" ::= ##group`"Cjalr" ;
+      (* "ControlFlow_isCjalr" ::= ##group`"Cjalr" ; *)
       (* "ControlFlow_isBranch" ::= ##group`"Branch" ; *)
 
       "ScrCsr_isScr" ::= ##group`"Scr" ;
@@ -850,6 +859,7 @@ Section DecodeInstGroup.
 
       "Branch" ::= ##group`"Branch" ;
       "Cjal" ::= ##group`"Cjal" ;
+      "Cjalr" ::= ##group`"Cjalr" ;
       "Load" ::= ##group`"Load" ;
       "Store" ::= ##group`"Store" ;
       "ECall" ::= ##group`"ECall" ;
@@ -893,8 +903,8 @@ Section GetFunctionalUnits.
   Definition getFunctionalUnitsForInstGroup : LetExpr ty FunctionalUnits :=
     RetE (STRUCT {
       "AdderBeforeBoundsCheck" ::=
-        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc"; ##group`"AuiCgp";
-             ##group`"CIncAddr"; ##group`"Cjalr"; ##group`"CSetBounds";
+        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"Cjalr"; ##group`"AuiPcc"; ##group`"AuiCgp";
+             ##group`"CIncAddr"; ##group`"CSetBounds";
              ##group`"Load"; ##group`"Store" ] ;
       "AdderAccessEnd" ::= Or [ ##group`"Load"; ##group`"Store" ] ;
       "AdderToOutput" ::= Or [ ##group`"Cjal"; ##group`"Cjalr"; ##group`"AddSub"; ##group`"CGetLen" ] ;
@@ -908,20 +918,20 @@ Section GetFunctionalUnits.
       "Saturater" ::= Or [ ##group`"CGetBase"; ##group`"CGetLen"; ##group`"CGetTop" ] ;
       "Shifter" ::= ##group`"Shift" ;
       "AdderBeforeRepCheck" ::=
-        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc"; ##group`"AuiCgp";
+        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"Cjalr"; ##group`"AuiPcc"; ##group`"AuiCgp";
              ##group`"CIncAddr"; ##group`"CSetAddr" ] ;
       "ComparatorTopOrRep" ::=
-        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc"; ##group`"AuiCgp";
+        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"Cjalr"; ##group`"AuiPcc"; ##group`"AuiCgp";
              ##group`"CIncAddr"; ##group`"CSetAddr"; ##group`"CTestSubset";
              ##group`"CSetBounds"; ##group`"Seal"; ##group`"Unseal";
              ##group`"Load"; ##group`"Store" ] ;
       "ComparatorBase" ::=
-        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc"; ##group`"AuiCgp";
+        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"Cjalr"; ##group`"AuiPcc"; ##group`"AuiCgp";
              ##group`"CIncAddr"; ##group`"CSetAddr"; ##group`"CTestSubset";
              ##group`"CSetBounds"; ##group`"Seal"; ##group`"Unseal";
              ##group`"Load"; ##group`"Store" ] ;
       "AddrBoundsCheck" ::=
-        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc"; ##group`"AuiCgp";
+        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"Cjalr"; ##group`"AuiPcc"; ##group`"AuiCgp";
              ##group`"CIncAddr"; ##group`"CSetAddr"; ##group`"CSetBounds";
              ##group`"Seal"; ##group`"Unseal"; ##group`"Load"; ##group`"Store" ] ;
       "CapSubset" ::= ##group`"CTestSubset" ;
@@ -933,7 +943,7 @@ Section GetFunctionalUnits.
       "NonMemException" ::= Or [ ##group`"ECall"; ##group`"EBreak" ] ;
       "DataMem" ::= Or [ ##group`"Load"; ##group`"Store"; ##group`"Fence" ] ;
       "MulDiv" ::= ##group`"MulDiv" ;
-      "ControlFlow" ::= Or [ ##group`"Mret"; ##group`"Cjal"; ##group`"Cjalr"; ##group`"Branch" ] ;
+      "ControlFlow" ::= Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"Cjalr"; ##group`"Mret" ] ;
       "ScrCsr" ::= Or [ ##group`"Scr"; ##group`"Csr" ]
     }).
 End GetFunctionalUnits.
@@ -941,9 +951,10 @@ End GetFunctionalUnits.
 Section FunctionalUnits.
   Variable ty : Kind -> Type.
 
-  Definition AdderBeforeBoundsCheck (base offset : ty Addr) : LetExpr ty (Bit (AddrSz + 1)) :=
+  Definition AdderBeforeBoundsCheck (clearLsb : ty Bool) (base offset : ty Addr) : LetExpr ty (Bit (AddrSz + 1)) :=
     LetE sum : Bit (AddrSz + 1) <- Add [ ZeroExtend 1 #base; ZeroExtend 1 #offset ];
-    RetE #sum.
+    LetE lsb : Bit 1 <- ITE #clearLsb (Const ty (Bit 1) Zmod.zero) (TruncLsb AddrSz 1 #sum);
+    RetE {< TruncMsb AddrSz 1 #sum, #lsb >}.
 
   (* Exclusive end of an access of 2^lgSize bytes starting at addr; it is computed with two extra
      bits so that it never wraps around *)
@@ -980,7 +991,7 @@ Section FunctionalUnits.
     "ecap"            :: ECap;
     "interruptStatus" :: Option Bool }.
 
-  Definition CjalrUnit (cs1 : ty FullECapWithTag) (inst : ty Inst)
+  Definition CjalrUnit (inBounds : ty Bool) (cs1 : ty FullECapWithTag) (inst : ty Inst)
   : LetExpr ty CjalrUnitRes :=
     LetE cs1Tag : Bool <- ##cs1`"tag" ;
     LetE cs1ECap : ECap <- ##cs1`"ecap" ;
@@ -991,6 +1002,7 @@ Section FunctionalUnits.
     LetE cdNum : Bit RegIdxSz <- getCd inst ;
     LetE cs1Num : Bit RegIdxSz <- getCs1 inst ;
     LetE immZero : Bool <- isZero (#inst`[31:20]) ;
+    LetE lsbZero : Bool <- isZero (TruncLsb (AddrSz - 1) 1 (##cs1`"addr")) ;
 
     LetE isCdZero : Bool <- isZero #cdNum ;
     LetE isCs1Cra : Bool <- Eq #cs1Num $Cra ;
@@ -1004,8 +1016,9 @@ Section FunctionalUnits.
                                               (#isCall, Or [#notCs1Sealed; isCallSentry cs1OType]) ]
                                   (Or [#notCs1Sealed; isSentryIh cs1OType]);
 
+    LetE addrOk : Bool <- ITE #cs1Sealed (And [ #immZero; #lsbZero ]) #inBounds ;
     LetE nextPccTag : Bool <-
-      And [ #cs1Tag; #cs1PermEx; #nextPccLegal; Or [ #notCs1Sealed; #immZero ] ] ;
+      And [ #cs1Tag; #cs1PermEx; #nextPccLegal; #addrOk ] ;
     LetE nextPccECap : ECap <- ##cs1ECap `{ "cOType" <- Const ty (Bit CapcOTypeSz) Zmod.zero } ;
 
     LetE nextIntStatus : Option Bool <-
@@ -1605,8 +1618,6 @@ Section FunctionalUnits.
                     (pccTag : ty Bool) (pccEcap : ty ECap)
                     (inst : ty Inst)
   : LetExpr ty (Option CfPayload) :=
-    LetE pccAddrOut : Addr <-
-      ITE #isCjalr {< TruncMsb (AddrSz - 1) 1 #addrIn, Const ty (Bit 1) Zmod.zero >} #addrIn ;
     LetE pccTagOut : Bool <-
       caseDefault (k := Bool) [
           (Or [ #isBranch ; #isCjal ], #inBounds) ;
@@ -1647,7 +1658,7 @@ Section FunctionalUnits.
     LetE newPcc : FullECapWithTag <- STRUCT {
       "tag"  ::= #pccTagOut ;
       "ecap" ::= #cjalrEcap ;
-      "addr" ::= #pccAddrOut
+      "addr" ::= #addrIn
     } ;
 
     LetE cfPayload : CfPayload <- STRUCT {
