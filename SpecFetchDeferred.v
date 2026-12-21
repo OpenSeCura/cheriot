@@ -151,7 +151,8 @@ Section CombinationalDeferred.
               "memSize"    ::= #memSize ;
               "isUnsigned" ::= ##ldOpVal`"isUnsigned" ;
               "isLM"       ::= ##ldOpVal`"isLM" ;
-              "isLG"       ::= ##ldOpVal`"isLG"
+              "isLG"       ::= ##ldOpVal`"isLG" ;
+              "isMC"       ::= ##ldOpVal`"isMC"
             } ;
             LetE ldCmd : LoadCmd <- STRUCT {
               "addr"    ::= #addr ;
@@ -172,20 +173,22 @@ Section CombinationalDeferred.
     LetE isUnsigned : Bool                      <- ##pl`"isUnsigned" ;
     LetE isLM       : Bool                      <- ##pl`"isLM" ;
     LetE isLG       : Bool                      <- ##pl`"isLG" ;
+    LetE isMC       : Bool                      <- ##pl`"isMC" ;
     LetE isCap      : Bool                      <- Eq #memSize $LgNumBytesFullCapSz ;
 
     LetE rawTag     : Bool                      <- ##memVal`"tag" ;
+    LetE capTag     : Bool                      <- And [ #rawTag ; #isMC ] ;
     LetE rawCap     : Cap                       <- ##memVal`"cap" ;
     LetE rawDataLsb : Addr                      <- ##memVal`"addr" ;
 
     LetIfE outcome : LoadOutcome <-
       IfE #isCap ThenE (
-        LETE ldECap        : ECap <- decodeAndAttenuateCap rawCap rawDataLsb rawTag isLM isLG ;
-        LetE needsRevCheck : Bool <- needsRevocationCheck config ldECap rawTag ;
+        LETE ldECap        : ECap <- decodeAndAttenuateCap rawCap rawDataLsb capTag isLM isLG ;
+        LetE needsRevCheck : Bool <- needsRevocationCheck config ldECap capTag ;
         LetIfE outcomeCap : LoadOutcome <-
           IfE #needsRevCheck ThenE (
             LetE capVal : FullECapWithTag <- STRUCT {
-              "tag"  ::= #rawTag ;
+              "tag"  ::= #capTag ;
               "ecap" ::= #ldECap ;
               "addr" ::= #rawDataLsb
             } ;
@@ -200,7 +203,7 @@ Section CombinationalDeferred.
             @RetE _ LoadOutcome (UNION (LoadOutcomeType, "RevLookup" ::= #revCmd))
           ) ElseE (
             LetE dstVal : FullECapWithTag <- STRUCT {
-              "tag"  ::= #rawTag ;
+              "tag"  ::= #capTag ;
               "ecap" ::= #ldECap ;
               "addr" ::= #rawDataLsb
             } ;

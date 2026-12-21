@@ -199,7 +199,8 @@ Section DataMemStages.
   (* A tagged capability load: its revocation check is left to the next cycle *)
   Definition isTaggedCapLoad (pl : ty PendingLoad) (memVal : ty FullCapWithTag) : Expr ty Bool :=
     And [ Eq (##pl`"memSize") ($LgNumBytesFullCapSz : Expr ty (Bit LgLgNumBytesFullCapSz)) ;
-          ##memVal`"tag" ].
+          ##memVal`"tag" ;
+          ##pl`"isMC" ].
 
   (* The revocation command of a load response (state Check): the base, the destination and the
    * decoded, attenuated capability, as `dispatchLoadResponse` computes them *)
@@ -207,12 +208,14 @@ Section DataMemStages.
     LetE dstIdx     : Bit RegIdxSzReal <- ##pl`"dstIdx" ;
     LetE isLM       : Bool             <- ##pl`"isLM" ;
     LetE isLG       : Bool             <- ##pl`"isLG" ;
+    LetE isMC       : Bool             <- ##pl`"isMC" ;
     LetE rawTag     : Bool             <- ##memVal`"tag" ;
+    LetE capTag     : Bool             <- And [ #rawTag ; #isMC ] ;
     LetE rawCap     : Cap              <- ##memVal`"cap" ;
     LetE rawDataLsb : Addr             <- ##memVal`"addr" ;
-    LETE ldECap     : ECap             <- decodeAndAttenuateCap rawCap rawDataLsb rawTag isLM isLG ;
+    LETE ldECap     : ECap             <- decodeAndAttenuateCap rawCap rawDataLsb capTag isLM isLG ;
     LetE capVal     : FullECapWithTag  <- STRUCT {
-      "tag"  ::= #rawTag ;
+      "tag"  ::= #capTag ;
       "ecap" ::= #ldECap ;
       "addr" ::= #rawDataLsb
     } ;

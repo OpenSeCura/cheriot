@@ -251,7 +251,8 @@ Definition FullECapWithTag := STRUCT_TYPE { "tag"  :: Bool;
 Definition LoadOp := STRUCT_TYPE {
   "isUnsigned" :: Bool ;
   "isLM"       :: Bool ;
-  "isLG"       :: Bool
+  "isLG"       :: Bool ;
+  "isMC"       :: Bool
 }.
 
 Definition LoadOrStoreType := [
@@ -1000,23 +1001,26 @@ Definition AluControl := STRUCT_TYPE {
   "ComparatorTopOrRep_addr_AdderAccessEnd" :: Bool ;
   (* ComparatorTopOrRep_addr_cs2Addr = SealOrSetAddr *)
   (* ComparatorTopOrRep_addr_cs1OType = Unseal *)
-  (* ComparatorTopOrRep_addr_cs1Top = CTestSubset (* default option *) *)
+  (* ComparatorTopOrRep_addr_cs2Top = CTestSubset (* default option *) *)
   "ComparatorTopOrRep_topRep_AdderBeforeRepCheck" :: Bool ;
-  (* ComparatorTopOrRep_topRep_cs2Top = SealOrUnsealOrSubset *)
+  (* ComparatorTopOrRep_topRep_cs2Top = SealOrUnseal *)
   (* "ComparatorTopOrRep_topRep_cs1Top" :: Bool ; (* default option *) *)
 
   (* ComparatorBase *)
   "ComparatorBase_addr_AdderBeforeBoundsCheck" :: Bool ;
   (* ComparatorBase_addr_cs2Addr = SealOrSetAddr *)
   (* ComparatorBase_addr_cs1OType = Unseal *)
-  (* ComparatorBase_addr_cs1Base = CTestSubset *)
+  (* ComparatorBase_addr_cs2Base = CTestSubset *)
   (* ComparatorBase_addr_cs1Addr = CSetBounds (* default option *) *)
   (* ComparatorBase_base_pccBase = BranchOrCjalOrAuiPcc *)
-  (* ComparatorBase_base_cs2Base = SealOrUnsealOrSubset *)
+  (* ComparatorBase_base_cs2Base = SealOrUnseal *)
   (* "ComparatorBase_base_cs1Base" :: Bool ; (* default option *) *)
 
   (* AddrBoundsCheck *)
   (* AddrBoundsCheck_tag_isPccTagNotCs1Tag = BranchOrCjalOrAuiPcc *)
+  (* AddrBoundsCheck_ecap_pccECap = BranchOrCjalOrAuiPcc *)
+  (* AddrBoundsCheck_ecap_cs2ECap = SealOrUnseal *)
+  (* "AddrBoundsCheck_ecap_cs1ECap" :: Bool ; (* default option *) *)
 
   (* EncodeCap *)
   (* EncodeCap_ecap_isCs2EcapNotCs1Ecap = Store *)
@@ -1101,7 +1105,6 @@ Definition AluControl := STRUCT_TYPE {
   "CAndPerm" :: Bool ;
   "BranchOrCjalOrAuiPcc" :: Bool ;
   "SealOrSetAddr" :: Bool ;
-  "SealOrUnsealOrSubset" :: Bool ;
   "SealOrUnseal" :: Bool
 }.
 
@@ -1322,7 +1325,8 @@ Definition PendingLoad := STRUCT_TYPE {
   "memSize"    :: Bit LgLgNumBytesFullCapSz ;
   "isUnsigned" :: Bool ;
   "isLM"       :: Bool ;
-  "isLG"       :: Bool
+  "isLG"       :: Bool ;
+  "isMC"       :: Bool
 }.
 
 Definition PendingRev := STRUCT_TYPE {

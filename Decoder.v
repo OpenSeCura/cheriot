@@ -179,7 +179,9 @@ Section DecodeUncompressed.
     LetE readOnlyViolation : Bool <- Or [ #csrWriteVirtual; #scrWriteReadOnly ] ;
 
     LetE isIllegalInst : Bool <- Or [ Not #isValidInst; #readOnlyViolation ] ;
-    LetE asrViolation  : Bool <- Or [ And [ #isCsr; Not #csrPermitted ]; And [ #isScr; Not #hasAsr ] ] ;
+    LetE asrViolation  : Bool <- Or [ And [ #isCsr; Not #csrPermitted ];
+                                      And [ #isScr; Not #hasAsr ];
+                                      And [ #isMret; Not #hasAsr ] ] ;
 
     (* Direct Bit Slicing for Branch / Comparator Controls *)
     LetE isBranchLt : Bool <- And [ #isBranch; FromBit Bool (#funct3`[2:2]) ] ;

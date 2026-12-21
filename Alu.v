@@ -140,11 +140,11 @@ Section Alu.
           (##aluControl`"ComparatorTopOrRep_addr_AdderAccessEnd", #AdderAccessEndOut) ;
           (##aluControl`"SealOrSetAddr", ZeroExtendTo (AddrSz + 2) #cs2Addr) ;
           (##aluControl`"Unseal", ZeroExtendTo (AddrSz + 2) #cs1OType) ]
-        #cs1Top ;
+        #cs2Top ;
     LetE ComparatorTopOrRep_topRep : Bit (AddrSz + 2) <-
       caseDefault (k := Bit (AddrSz + 2)) [
           (##aluControl`"ComparatorTopOrRep_topRep_AdderBeforeRepCheck", #AdderBeforeRepCheckOut) ;
-          (##aluControl`"SealOrUnsealOrSubset", #cs2Top) ]
+          (##aluControl`"SealOrUnseal", #cs2Top) ]
         #cs1Top ;
     LetE ComparatorTopOrRep_checkLte : Bool <- ##aluControl`"ComparatorTopOrRep_checkLte" ;
     LETE ComparatorTopOrRepOut : ComparatorOut <-
@@ -156,12 +156,12 @@ Section Alu.
            ZeroExtendTo (AddrSz + 1) #AdderBeforeBoundsCheckOut) ;
           (##aluControl`"SealOrSetAddr", ZeroExtendTo (AddrSz + 1) #cs2Addr) ;
           (##aluControl`"Unseal", ZeroExtendTo (AddrSz + 1) #cs1OType) ;
-          (##aluControl`"CTestSubset", #cs1Base) ]
+          (##aluControl`"CTestSubset", #cs2Base) ]
         (ZeroExtendTo (AddrSz + 1) #cs1Addr) ;
     LetE ComparatorBase_base : Bit (AddrSz + 1) <-
       caseDefault (k := Bit (AddrSz + 1)) [
           (#BranchOrCjalOrAuiPcc, #pccBase) ;
-          (##aluControl`"SealOrUnsealOrSubset", #cs2Base) ]
+          (##aluControl`"SealOrUnseal", #cs2Base) ]
         #cs1Base ;
     LETE ComparatorBaseOut : Bool <- ComparatorBase ComparatorBase_addr ComparatorBase_base ;
 
@@ -169,9 +169,14 @@ Section Alu.
       ITE (#BranchOrCjalOrAuiPcc) #pccTag #cs1Tag ;
     LetE AddrBoundsCheck_topLt : Bool <- ##ComparatorTopOrRepOut`"lt" ;
     LetE AddrBoundsCheck_baseGe : Bool <- ##ComparatorBaseOut ;
+    LetE AddrBoundsCheck_ecap : ECap <-
+      caseDefault (k := ECap) [
+          (#BranchOrCjalOrAuiPcc, #pccECap) ;
+          (##aluControl`"SealOrUnseal", #cs2ECap) ]
+        #cs1ECap ;
     LETE AddrBoundsCheckOut : Bool <-
       AddrBoundsCheck AddrBoundsCheck_tag AddrBoundsCheck_topLt
-                      AddrBoundsCheck_baseGe ;
+                      AddrBoundsCheck_baseGe AddrBoundsCheck_ecap ;
 
     LetE SealerUnsealer_isUnseal : Bool <- ##aluControl`"Unseal" ;
     LETE SealerUnsealerOut : TagECap <-

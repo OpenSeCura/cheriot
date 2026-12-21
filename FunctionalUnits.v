@@ -50,7 +50,7 @@ Branch
       d) ComparatorTopOrRep (checking representable upper limit
                              AdderBeforeBoundsCheck <= AdderBeforeRepCheck)
       e) ComparatorBase (checking representable lower limit AdderBeforeBoundsCheck >= pcc.base)
-      f) AddrBoundsCheck (ands the two comparator outputs correctly)
+      f) AddrBoundsCheck (ands the two comparator outputs and checks unsealed pcc)
       g) ControlFlow (creates CfPayload from AddrBoundsCheck, AdderBeforeBoundsCheck and ComparatorGeneral.cond)
 
 Cjal
@@ -65,7 +65,7 @@ Cjal
       d) ComparatorTopOrRep (checking representable upper limit
                              AdderBeforeBoundsCheck <= AdderBeforeRepCheck)
       e) ComparatorBase (checking representable lower limit AdderBeforeBoundsCheck >= pcc.base)
-      f) AddrBoundsCheck (ands the two comparator outputs correctly)
+      f) AddrBoundsCheck (ands the two comparator outputs and checks unsealed pcc)
       g) ControlFlow (creates CfPayload from AddrBoundsCheck and AdderBeforeBoundsCheck)
 
 AuiCgp/AuiPcc
@@ -79,7 +79,7 @@ AuiCgp/AuiPcc
       c) ComparatorTopOrRep (checking representable upper limit
                              AdderBeforeBoundsCheck <= AdderBeforeRepCheck)
       d) ComparatorBase (checking representable lower limit AdderBeforeBoundsCheck >= base)
-      e) AddrBoundsCheck (ands the two comparator outputs correctly)
+      e) AddrBoundsCheck (ands the two comparator outputs and checks unsealed pcc/cs1)
 
 CIncAddr
 * CIncAddr cd, cs1, rs2
@@ -90,7 +90,7 @@ CIncAddr
       c) ComparatorTopOrRep (checking representable upper limit
                              AdderBeforeBoundsCheck <= AdderBeforeRepCheck)
       d) ComparatorBase (checking representable lower limit AdderBeforeBoundsCheck >= cs1.base)
-      e) AddrBoundsCheck (ands the two comparator outputs correctly)
+      e) AddrBoundsCheck (ands the two comparator outputs and checks unsealed cs1)
 
 CSetAddr
 * CSetAddr cd, cs1, rs2
@@ -98,7 +98,7 @@ CSetAddr
       a) AdderBeforeRepCheck (computing representable upper limit address cs1.base + {1 << cs1.exp, 9'b0})
       b) ComparatorTopOrRep (checking representable upper limit cs2.addr <= AdderBeforeRepCheck)
       c) ComparatorBase (checking representable lower limit cs2.addr >= cs1.base)
-      d) AddrBoundsCheck (ands the two comparator outputs correctly)
+      d) AddrBoundsCheck (ands the two comparator outputs and checks unsealed cs1)
 
 Cjalr
 * CJALR cd, cs1, simm12
@@ -117,8 +117,8 @@ Cjalr
 CTestSubset
 * CTestSubset rd, cs1, cs2
     Functional Units:
-      a) ComparatorTopOrRep (checking top cs1.top <= cs2.top)
-      b) ComparatorBase (checking base cs1.base >= cs2.base)
+      a) ComparatorTopOrRep (checking top cs2.top <= cs1.top)
+      b) ComparatorBase (checking base cs2.base >= cs1.base)
       c) CapSubset (validates top >= top2 AND base2 >= base AND permissions)
 
 CSetBounds
@@ -131,7 +131,7 @@ CSetBounds
       b) Bounds (computing compressed bounds Bounds.base, Bounds.top, Bounds.cE)
       c) ComparatorTopOrRep (verifying requested top AdderBeforeBoundsCheck <= cs1.top)
       d) ComparatorBase (verifying requested base >= cs1.base)
-      e) AddrBoundsCheck (ands the two comparator outputs correctly)
+      e) AddrBoundsCheck (ands the two comparator outputs and checks unsealed cs1)
       f) BoundsTag (checking if bounds are exact when CSetBoundsExact is used)
 
 Seal
@@ -140,15 +140,15 @@ Seal
       a) SealerUnsealer (computing sealed capability metadata)
       b) ComparatorTopOrRep (checking top cs1.addr/cs1.otype < cs2.top)
       c) ComparatorBase (checking base cs1.addr/cs1.otype >= cs2.base)
-      d) AddrBoundsCheck (ands the two comparator outputs correctly)
+      d) AddrBoundsCheck (ands the two comparator outputs and checks unsealed cs2)
 
 Unseal
 * CUnseal cd, cs1, cs2
     Functional Units:
-      a) SealerUnsealer (computing unsealed capability metadata)
+      a) SealerUnsealer (computing unsealed capability metadata; rejects executable sentries)
       b) ComparatorTopOrRep (checking top cs1.addr/cs1.otype < cs2.top)
       c) ComparatorBase (checking base cs1.addr/cs1.otype >= cs2.base)
-      d) AddrBoundsCheck (ands the two comparator outputs correctly)
+      d) AddrBoundsCheck (ands the two comparator outputs and checks unsealed cs2)
 
 Load
 * LB rd, simm12(cs1)
@@ -163,8 +163,8 @@ Load
       b) AdderAccessEnd (exclusive end of the access AdderBeforeBoundsCheck + 2^memSize, without wrapping)
       c) ComparatorTopOrRep (checking top AdderAccessEnd <= cs1.top)
       d) ComparatorBase (checking base AdderBeforeBoundsCheck >= cs1.base)
-      e) AddrBoundsCheck (ands the two comparator outputs correctly)
-      f) DataMem (outputs memory operation info: memSize and LoadOp {isUnsigned, isLM, isLG})
+      e) AddrBoundsCheck (ands the two comparator outputs and checks unsealed cs1)
+      f) DataMem (outputs memory operation info: memSize and LoadOp {isUnsigned, isLM, isLG, isMC})
       g) Exception (outputs exception if bounds/tag/permission/alignment violation)
 
 Store
@@ -178,7 +178,7 @@ Store
       b) AdderAccessEnd (exclusive end of the access AdderBeforeBoundsCheck + 2^memSize, without wrapping)
       c) ComparatorTopOrRep (checking top AdderAccessEnd <= cs1.top)
       d) ComparatorBase (checking base AdderBeforeBoundsCheck >= cs1.base)
-      e) AddrBoundsCheck (ands the two comparator outputs correctly)
+      e) AddrBoundsCheck (ands the two comparator outputs and checks unsealed cs1)
       f) EncodeCap (compresses cs2.ecap into cs2.cap for storing)
       g) DataMem (outputs memory operation info: memSize and Store {tag, cap, addr})
       h) Exception (outputs exception if bounds/tag/permission/alignment violation)
@@ -481,27 +481,30 @@ ComparatorTopOrRep:
   - LTUnsigned  : Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr, Seal, Unseal
   addr: AdderBeforeBoundsCheck (Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetBounds),
         AdderAccessEnd (Load, Store),
-        cs2.addr (Seal, CSetAddr), cs1.otype (Unseal), cs1.top (CTestSubset)
+        cs2.addr (Seal, CSetAddr), cs1.otype (Unseal), cs2.top (CTestSubset)
   topRep: AdderBeforeRepCheck (Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr),
-        cs2.top (Seal, Unseal, CTestSubset), cs1.top (CSetBounds, Load, Store)
+        cs2.top (Seal, Unseal), cs1.top (CTestSubset, CSetBounds, Load, Store)
 
 ComparatorBase:
   - GTEUnsigned : Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Seal, Unseal, Load, Store,
                   CTestSubset
   addr: AdderBeforeBoundsCheck (Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, Load, Store),
-        cs2.addr (Seal, CSetAddr), cs1.otype (Unseal), cs1.base (CTestSubset), cs1.addr (CSetBounds)
+        cs2.addr (Seal, CSetAddr), cs1.otype (Unseal), cs2.base (CTestSubset), cs1.addr (CSetBounds)
   base: pcc.base (Branch, Cjal, AuiPcc),
-        cs2.base (Seal, Unseal, CTestSubset),
-        cs1.base (AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store)
+        cs2.base (Seal, Unseal),
+        cs1.base (AuiCgp, CIncAddr, CSetAddr, CTestSubset, CSetBounds, Load, Store)
 
 AddrBoundsCheck:
-  - CheckInBounds : Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store, Seal, Unseal
+  - CheckInBoundsAndUnsealed : Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store, Seal, Unseal
   tag: pcc.tag (Branch, Cjal, AuiPcc),
         cs1.tag (AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store, Seal, Unseal)
   topLt: ComparatorTopOrRep.lt
         (Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store, Seal, Unseal)
   baseGe: ComparatorBase
         (Branch, Cjal, AuiPcc, AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store, Seal, Unseal)
+  ecap: pcc.ecap (Branch, Cjal, AuiPcc),
+        cs2.ecap (Seal, Unseal),
+        cs1.ecap (AuiCgp, CIncAddr, CSetAddr, CSetBounds, Load, Store)
 
 CapSubset:
   - Subset : CTestSubset
@@ -559,7 +562,7 @@ NonMemException:
   decodeExc: decodeExc (all)
 
 DataMem (Mux):
-  Outputs: isDataMem, (Mem {memSize, LoadOp {isUnsigned, isLM, isLG} OR Store {tag, cap, addr}} OR
+  Outputs: isDataMem, (Mem {memSize, LoadOp {isUnsigned, isLM, isLG, isMC} OR Store {tag, cap, addr}} OR
                        Fence {RR, RW, WR, WW, FenceI})
   - Load  : Load
   - Store : Store
@@ -729,32 +732,39 @@ Section DecodeInstGroup.
       "ComparatorTopOrRep_addr_AdderAccessEnd" ::= Or [ ##group`"Load"; ##group`"Store" ] ;
       (* "ComparatorTopOrRep_addr_cs2Addr" ::= Or [ ##group`"Seal"; ##group`"CSetAddr" ] ; *)
       (* "ComparatorTopOrRep_addr_cs1OType" ::= ##group`"Unseal" ; *)
-      (* "ComparatorTopOrRep_addr_cs1Top" ::= ##group`"CTestSubset" ; *)
+      (* "ComparatorTopOrRep_addr_cs2Top" ::= ##group`"CTestSubset" ; *)
       "ComparatorTopOrRep_topRep_AdderBeforeRepCheck" ::=
         Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc"; ##group`"AuiCgp";
               ##group`"CIncAddr"; ##group`"CSetAddr" ] ;
       (* "ComparatorTopOrRep_topRep_cs2Top" ::=
-        Or [ ##group`"CTestSubset"; ##group`"Seal"; ##group`"Unseal" ] ; *)
+        Or [ ##group`"Seal"; ##group`"Unseal" ] ; *)
       (* "ComparatorTopOrRep_topRep_cs1Top" ::=
-        Or [ ##group`"CSetBounds"; ##group`"Load"; ##group`"Store" ] ; *)
+        Or [ ##group`"CTestSubset"; ##group`"CSetBounds"; ##group`"Load"; ##group`"Store" ] ; *)
 
       "ComparatorBase_addr_AdderBeforeBoundsCheck" ::=
         Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc"; ##group`"AuiCgp";
               ##group`"CIncAddr"; ##group`"Load"; ##group`"Store" ] ;
       (* "ComparatorBase_addr_cs2Addr" ::= Or [ ##group`"Seal"; ##group`"CSetAddr" ] ; *)
       (* "ComparatorBase_addr_cs1OType" ::= ##group`"Unseal" ; *)
-      (* "ComparatorBase_addr_cs1Base" ::= ##group`"CTestSubset" ; *)
+      (* "ComparatorBase_addr_cs2Base" ::= ##group`"CTestSubset" ; *)
       (* "ComparatorBase_addr_cs1Addr" ::= ##group`"CSetBounds" ; *)
       (* "ComparatorBase_base_pccBase" ::=
         Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc" ] ; *)
       (* "ComparatorBase_base_cs2Base" ::=
-        Or [ ##group`"CTestSubset"; ##group`"Seal"; ##group`"Unseal" ] ; *)
+        Or [ ##group`"Seal"; ##group`"Unseal" ] ; *)
       (* "ComparatorBase_base_cs1Base" ::=
-        Or [ ##group`"AuiCgp"; ##group`"CIncAddr"; ##group`"CSetAddr"; ##group`"CSetBounds";
-              ##group`"Load"; ##group`"Store" ] ; *)
+        Or [ ##group`"AuiCgp"; ##group`"CIncAddr"; ##group`"CSetAddr"; ##group`"CTestSubset";
+              ##group`"CSetBounds"; ##group`"Load"; ##group`"Store" ] ; *)
 
       (* "AddrBoundsCheck_tag_isPccTagNotCs1Tag" ::=
         Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc" ] ; *)
+      (* "AddrBoundsCheck_ecap_pccECap" ::=
+        Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc" ] ; *)
+      (* "AddrBoundsCheck_ecap_cs2ECap" ::=
+        Or [ ##group`"Seal"; ##group`"Unseal" ] ; *)
+      (* "AddrBoundsCheck_ecap_cs1ECap" ::=
+        Or [ ##group`"AuiCgp"; ##group`"CIncAddr"; ##group`"CSetAddr"; ##group`"CSetBounds";
+              ##group`"Load"; ##group`"Store" ] ; *)
 
       (* "EncodeCap_ecap_isCs2EcapNotCs1Ecap" ::= ##group`"Store" ; *)
 
@@ -848,8 +858,6 @@ Section DecodeInstGroup.
       "BranchOrCjalOrAuiPcc" ::=
         Or [ ##group`"Branch"; ##group`"Cjal"; ##group`"AuiPcc" ] ;
       "SealOrSetAddr" ::= Or [ ##group`"Seal"; ##group`"CSetAddr" ] ;
-      "SealOrUnsealOrSubset" ::=
-        Or [ ##group`"CTestSubset"; ##group`"Seal"; ##group`"Unseal" ] ;
       "SealOrUnseal" ::= Or [ ##group`"Seal"; ##group`"Unseal" ]
     }).
 End DecodeInstGroup.
@@ -1039,11 +1047,12 @@ Section FunctionalUnits.
     LetE sealed2 : Bool <- isSealed ecap2 ;
     LetE cs2Addr : Addr <- ##cs2`"addr" ;
     LetE cs2Tag : Bool <- ##cs2`"tag" ;
+    LetE otype1 : Bit CapOTypeSz <- getFullOType ecap ;
     LetE sealRange : Bool <- ITE (##perms1`"EX")
                                (exOTypes cs2Addr)
                                (nonExOTypes cs2Addr) ;
     LetE permit : Bool <- ITE #isUnseal
-                            (And [ #sealed1; ##perms2`"US" ])
+                            (And [ #sealed1; ##perms2`"US"; Not (isSentry otype1) ])
                             (And [ Not #sealed1; ##perms2`"SE"; #sealRange ]) ;
     LetE outTag : Bool <- And [ #tag; #cs2Tag; #inBounds; Not #sealed2; #permit ] ;
     LetE outOType : Bit CapcOTypeSz <-
@@ -1316,9 +1325,9 @@ Section FunctionalUnits.
     LetE geRes : Bool <- Uge #addr #base;
     RetE #geRes.
 
-  Definition AddrBoundsCheck (tag topLt baseGe : ty Bool) : LetExpr ty Bool :=
+  Definition AddrBoundsCheck (tag topLt baseGe : ty Bool) (ecap : ty ECap) : LetExpr ty Bool :=
     LetE inBounds : Bool <- And [ #topLt; #baseGe ];
-    @RetE _ Bool (And [ #tag; #inBounds ]).
+    @RetE _ Bool (And [ #tag; #inBounds; Not (isSealed ecap) ]).
 
   Definition CapSubset (topLe baseGe tag1 tag2 : ty Bool) (perms1 perms2 : ty CapPerms) : LetExpr ty Bool :=
     LetE pAnd : CapPerms <- And [ #perms1; #perms2 ];
@@ -1351,11 +1360,13 @@ Section FunctionalUnits.
   : LetExpr ty MemPayload :=
     LetE isLM : Bool <- And [ #isLoad ; ##cs1Perms`"LM" ] ;
     LetE isLG : Bool <- And [ #isLoad ; ##cs1Perms`"LG" ] ;
+    LetE isMC : Bool <- And [ #isLoad ; ##cs1Perms`"MC" ] ;
     LetE isUnsig : Bool <- And [ #isLoad ; #isUnsigned ] ;
     LetE loadOpVal : LoadOp <- STRUCT {
       "isUnsigned" ::= #isUnsig ;
       "isLM"       ::= #isLM ;
-      "isLG"       ::= #isLG
+      "isLG"       ::= #isLG ;
+      "isMC"       ::= #isMC
     } ;
     LetE canStoreTag : Bool <- Or [ ##cs1Perms`"SL" ; ##cs2Perms`"GL" ] ;
     LetE finalStoreTag : Bool <- And [ #storeTag ; #canStoreTag ] ;

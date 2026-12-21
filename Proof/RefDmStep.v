@@ -648,12 +648,15 @@ Section DmStep.
     exfalso.
     unfold needsRevocationCheck in En; cbn [evalExpr map fold_left] in En.
     change (evalAndBinary (k:=Bool)) with andb in En.
-    apply andb_prop in En as [En _]; apply andb_prop in En as [En _]; cbn [andb] in En.
+    apply andb_prop in En as [En _]; apply andb_prop in En as [En _]; cbn [InvDefault andb] in En.
+    apply andb_prop in En as [Eb Emc].
     unfold tcLoad, isTaggedCapLoad in Htc; cbn [evalExpr map fold_left] in Htc.
-    change (evalAndBinary (k:=Bool)) with andb in Htc; cbn [andb] in Htc.
-    match type of Htc with andb ?a ?b = false =>
-      assert (Ea : a = true) by exact Ec; assert (Eb : b = true) by exact En;
-      rewrite Ea, Eb in Htc; discriminate Htc
+    change (evalAndBinary (k:=Bool)) with andb in Htc; cbn [InvDefault andb] in Htc.
+    match type of Htc with andb (andb ?a ?b) ?c = false =>
+      assert (Ea : a = true) by exact Ec;
+      assert (Eb' : b = true) by exact Eb;
+      assert (Ec' : c = true) by exact Emc;
+      rewrite Ea, Eb', Ec' in Htc; discriminate Htc
     end.
   Qed.
 
@@ -674,8 +677,8 @@ Section DmStep.
       change (evalExpr (Var type Bool (evalExpr (Eq x y)))) with (evalExpr (Eq x y));
       assert (Ec : evalExpr (Eq x y) = true)
         by (unfold tcLoad, isTaggedCapLoad in Htc; cbn [evalExpr map fold_left] in Htc;
-            change (evalAndBinary (k:=Bool)) with andb in Htc; cbn [andb] in Htc;
-            apply andb_prop in Htc as [Htc _]; exact Htc);
+            change (evalAndBinary (k:=Bool)) with andb in Htc; cbn [InvDefault andb] in Htc;
+            apply andb_prop in Htc as [Htc _]; apply andb_prop in Htc as [Htc _]; exact Htc);
       rewrite Ec; cbv iota
     end.
     match goal with |- context [evalExpr (Var type Bool (evalExpr (needsRevocationCheck ?c ?e ?tg)))] =>
