@@ -9,12 +9,10 @@ Use this [link](https://github.com/CHERIoT-Platform/cheriot-rtos/blob/main/docs/
 
 While `cheriot-sail` is the defacto standard specification, our ISA specification (and hence the implementation) incorporate several targeted architectural modifications and optimized encodings:
 
-1. **`MePrevPcc` Special Capability Register (SCR index 27) & Deferred Jump Faults**:
+1. **Deferred Jump Faults**:
    - In `cheriot-sail`, invalid `CJALR` targets/sentries synchronously raise hardware exceptions in the execute stage.
    - In our ISA specification, `CJALR`, `CJAL`, and branches do **not** synchronously fault on invalid targets/sentries. Instead, they clear `PCC.tag` (marking `PCC` invalid). The exception is deferred until the subsequent **Instruction Fetch (IF)** stage.
-   - The architectural register **`MePrevPcc`** records the `PCC` of committed control-flow instructions (`CJALR`, `CJAL`, and taken branches), allowing the OS trap handler to accurately attribute the fetch exception back to the source jump/branch instruction. Every other non-trapping instruction (sequential ALU/MulDiv, memory/fence, CSRs, not-taken branches, `MRET`, and `CSpecialRW` not writing `MePrevPcc`) clears `MePrevPcc` to an invalid capability (`tag = 0`, default metadata, `addr = 0`).
-   - `MePrevPcc` is deliberately **not** updated when an instruction traps or an interrupt is taken. This is what makes the attribution work: on a deferred jump fault, `MePcc` holds the `PCC` of the faulting *fetch* while `MePrevPcc` still holds the `PCC` of the *jump/branch* that produced it.
-   - `MePrevPcc` is architecturally **read-write** (requiring `ASR`, like all SCRs): `CSpecialRW` reads the prior `MePrevPcc` before updating it, and a write to `MePrevPcc` stores the sanitized capability value (see §3) so software can save and restore `MePrevPcc`.
+   - The source of the jump is not recorded: on a deferred jump fault, `MePcc` holds the `PCC` of the faulting *fetch*, and there is no register holding the `PCC` of the jump/branch that produced it.
 
 2. **5-bit `cE` Capability Encoding**:
    - In standard CHERIoT, capability bounds use a compressed exponent E.
@@ -22,7 +20,7 @@ While `cheriot-sail` is the defacto standard specification, our ISA specificatio
    - The property M_msb = (cE != 0) is leveraged such that cE = 0x1F (all ones) represents E = 0 with M_msb = 1, allowing exact 32-bit representation of decompressed bounds.
 
 3. **`ScrSanitizer` Tag Sanitization**:
-   - Tag validation on SCR writes checks LSB = 0 for `MePcc`, `Mtcc`, and `MePrevPcc`, and `ScrCsr` clears the LSB of the written address for all three. Writing an odd address clears the tag rather than raising an immediate fault or modifying the capability metadata.
+   - Tag validation on SCR writes checks LSB = 0 for `MePcc` and `Mtcc`, and `ScrCsr` clears the LSB of the written address for both. Writing an odd address clears the tag rather than raising an immediate fault or modifying the capability metadata.
 
 4. **Unified `MTVAL` Encoding for All Exceptions**:
    - In our ISA specification, all exceptions, including standard RISC-V exceptions, set `MTVAL` in the same structured format (`{S, RegIdx, Cause}`) that CHERI exceptions use, regardless of whether `MCAUSE` is a CHERI or standard RISC-V cause code.
