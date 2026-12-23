@@ -478,8 +478,6 @@ Section AluRF.
     Let aluOp  : AluOpUnion       <- ##aluOut`"Op" ;
     Let seqOp  : SequentialUnion  <- #aluOp `! "Sequential" ;
     Act incrementMinstret ;
-    Act (writeRegsList scrPathsWithKind ($(getScrIdx "MePrevPcc") : Expr ty (Bit ScrIdxSz))
-           (Const ty FullECapWithTag (getDefault _))) ;
     LetIf mulDivOpt : Option MulDivUnion <-
       If (#seqOp `? "Normal") Then
         (
@@ -517,8 +515,6 @@ Section AluRF.
           LetIf resNoExc : ExecuteOut <-
             If (#noExc `? "DataMem") Then
               (
-                Act (writeRegsList scrPathsWithKind ($(getScrIdx "MePrevPcc") : Expr ty (Bit ScrIdxSz))
-                       (Const ty FullECapWithTag (getDefault _))) ;
                 Let dataMemVal : MemFenceUnion <- #noExc `! "DataMem" ;
                 LetIf isFenceI : Bool <-
                   If (#dataMemVal `? "Mem") Then
@@ -564,16 +560,12 @@ Section AluRF.
                           LetA oldScr : FullECapWithTag <- readRegsList scrPathsWithKind #scrIdx ;
                           If (isNotZero #dstIdx) Then
                             (writeRegsList gprPathsWithKind #dstIdx #oldScr) ;
-                          Act (writeRegsList scrPathsWithKind ($(getScrIdx "MePrevPcc") : Expr ty (Bit ScrIdxSz))
-                                 (Const ty FullECapWithTag (getDefault _))) ;
                           If #isWrite Then
                             (writeRegsList scrPathsWithKind #scrIdx #sVal) ;
                           Retv
                         )
                       Else
                         (
-                          Act (writeRegsList scrPathsWithKind ($(getScrIdx "MePrevPcc") : Expr ty (Bit ScrIdxSz))
-                                 (Const ty FullECapWithTag (getDefault _))) ;
                           Let  csrIdx    : Bit CsrIdxSz    <- #sDest `! "Csr" ;
                           (* Physical read yields 0 for a virtual CSR: its index is past the register list. *)
                           LetA csrPhys   : Bit Xlen        <- readRegsList csrPathsWithKind #csrIdx ;
@@ -633,9 +625,6 @@ Section AluRF.
                               If (##addrOnlyOp `? "Branch") Then
                                 (
                                   Let isTaken   : Bool            <- #addrOnlyOp `! "Branch" ;
-                                  Let prevPcc   : FullECapWithTag <- ITE #isTaken #currPcc
-                                                                       (Const ty FullECapWithTag (getDefault _)) ;
-                                  Act (writeRegsList scrPathsWithKind ($(getScrIdx "MePrevPcc") : Expr ty (Bit ScrIdxSz)) #prevPcc) ;
                                   Let targetPcc : FullECapWithTag <- #currPcc
                                                                        `{ "tag" <- ##newPcc`"tag"}
                                                                        `{ "addr" <- ##newPcc`"addr" } ;
@@ -644,7 +633,6 @@ Section AluRF.
                                 )
                               Else
                                 (
-                                  Act (writeRegsList scrPathsWithKind ($(getScrIdx "MePrevPcc") : Expr ty (Bit ScrIdxSz)) #currPcc) ;
                                   Let targetPcc : FullECapWithTag <- #currPcc
                                                                        `{ "tag" <- ##newPcc`"tag" }
                                                                        `{ "addr" <- ##newPcc`"addr" } ;
@@ -665,7 +653,6 @@ Section AluRF.
                             LetIf resAddrECap : ExecuteOut <-
                               If (#addrECapOp `? "Cjalr") Then
                                 (
-                                  Act (writeRegsList scrPathsWithKind ($(getScrIdx "MePrevPcc") : Expr ty (Bit ScrIdxSz)) #currPcc) ;
                                   Let updMIEOpt : Option Bool <- ##addrECap`"interruptStatus" ;
                                   If (##updMIEOpt`"valid") Then
                                     (
@@ -683,8 +670,6 @@ Section AluRF.
                                 )
                               Else
                                 (
-                                  Act (writeRegsList scrPathsWithKind ($(getScrIdx "MePrevPcc") : Expr ty (Bit ScrIdxSz))
-                                         (Const ty FullECapWithTag (getDefault _))) ;
                                   LetA mePcc          : FullECapWithTag <- readRegsList scrPathsWithKind
                                                                              ($(getScrIdx "MePcc") : Expr ty (Bit ScrIdxSz)) ;
                                   Let  newMstatus     : Bit Xlen        <- setMstatusMIE #mstatus (getMstatusMPIE #mstatus) ;

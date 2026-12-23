@@ -239,7 +239,6 @@ Section RfActionCommutes.
     apply ActionCommutes_LetExp_eval.
     repeat step_LetExp.
     apply ActionCommutes_Seq; [apply ActionCommutes_incrementMinstret_updGpr |].
-    apply ActionCommutes_Seq; [apply ActionCommutes_writeScr_updGpr |].
     apply ActionCommutes_IfElse.
     - apply ActionCommutes_writeGpr_if_isNotZero.
       + exact Hdst.
@@ -268,7 +267,6 @@ Section RfActionCommutes.
       apply ActionCommutes_LetExp; intros ?.
       apply ActionCommutes_IfElse.
       + (* DataMem *)
-        apply ActionCommutes_Seq; [apply ActionCommutes_writeScr_updGpr |].
         apply ActionCommutes_LetExp; intros ?.
         apply ActionCommutes_IfElse.
         * repeat step_LetExp.
@@ -288,11 +286,9 @@ Section RfActionCommutes.
              apply ActionCommutes_LetExp; intros ?.
              apply ActionCommutes_LetAction; [apply ActionCommutes_readScr_updGpr | intros ?].
              apply ActionCommutes_writeGpr_if_isNotZero; [exact Hdst | intros ?].
-             apply ActionCommutes_Seq; [apply ActionCommutes_writeScr_updGpr |].
              apply ActionCommutes_IfElse;
                [apply ActionCommutes_writeScr_updGpr | apply ActionCommutes_Return | intros ?; apply ActionCommutes_Return].
           -- (* Csr *)
-             apply ActionCommutes_Seq; [apply ActionCommutes_writeScr_updGpr |].
              apply ActionCommutes_LetExp; intros ?.
              apply ActionCommutes_LetAction; [apply ActionCommutes_readCsr_updGpr | intros ?].
              repeat step_LetExp.
@@ -318,14 +314,13 @@ Section RfActionCommutes.
              ++ (* ControlFlowAddrOnly *)
                 apply ActionCommutes_LetExp; intros ?.
                 apply ActionCommutes_IfElse;
-                  [repeat step_LetExp; apply ActionCommutes_Seq; [apply ActionCommutes_writeScr_updGpr |]; repeat step_LetExp; apply ActionCommutes_Return
-                  | apply ActionCommutes_Seq; [apply ActionCommutes_writeScr_updGpr |]; repeat step_LetExp; apply ActionCommutes_Return
+                  [repeat step_LetExp; apply ActionCommutes_Return
+                  | repeat step_LetExp; apply ActionCommutes_Return
                   | intros ?; apply ActionCommutes_Return].
              ++ (* ControlFlowAddrECap *)
                 repeat step_LetExp.
                 apply ActionCommutes_IfElse.
                 ** (* Cjalr *)
-                   apply ActionCommutes_Seq; [apply ActionCommutes_writeScr_updGpr |].
                    apply ActionCommutes_LetExp; intros ?.
                    apply ActionCommutes_IfElse.
                    --- apply ActionCommutes_LetExp; intros ?.
@@ -333,7 +328,6 @@ Section RfActionCommutes.
                    --- apply ActionCommutes_Return.
                    --- intros ?; apply ActionCommutes_Return.
                 ** (* Mret *)
-                   apply ActionCommutes_Seq; [apply ActionCommutes_writeScr_updGpr |].
                    apply ActionCommutes_LetAction; [apply ActionCommutes_readScr_updGpr | intros ?].
                    apply ActionCommutes_LetExp; intros ?.
                    apply ActionCommutes_Seq; [apply ActionCommutes_writeCsr_updGpr |].

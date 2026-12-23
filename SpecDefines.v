@@ -674,7 +674,6 @@ Record ScrEntry := {
 
 (* Only scrInit depends on pcAddrInit; name, address and length do not. *)
 Definition ScrTable (pcAddrInit : Z) := [
-  {| scrName := "MePrevPcc" ; scrAddr := 27 ; scrReadOnly := false ; scrInit := getDefault _        |} ;
   {| scrName := "Mtcc"      ; scrAddr := 28 ; scrReadOnly := false ; scrInit := ExecRoot pcAddrInit |} ;
   {| scrName := "Mtdc"      ; scrAddr := 29 ; scrReadOnly := false ; scrInit := MemRoot 0           |} ;
   {| scrName := "Mscratchc" ; scrAddr := 30 ; scrReadOnly := false ; scrInit := SealRoot 0          |} ;

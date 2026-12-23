@@ -725,8 +725,7 @@ Proof.
   - simple apply allReturns_step_let; intros _.
     simple apply allReturns_step_letexp.
     apply allReturns_IfElse_Ret_cond; intros Hdmt.
-    + simple apply allReturns_step_let; intros _.
-      simple apply allReturns_step_letexp.
+    + simple apply allReturns_step_letexp.
       apply allReturns_IfElse_cond; intros Hmem; repeat step_allReturns.
       * split; [intros _; split; [exact (memOrFence_of_tags a Hns Hexc Hdmt) | reflexivity] |].
         exact (eq_sym (fenceI_mem _ Hmem)).
@@ -880,8 +879,7 @@ Proof.
            apply allReturns_IfElse_Ret_cond; intros Hcj.
            ++ repeat step_allReturns; intros Hr; destruct (noRedirect_facts a _ predPc Hr) as [_ [Hcc _]].
               destruct (proj2 (Hok (Hcc eq_refl)) Hao) as [_ [Ht He]]; split; [exact Ht | exact He].
-           ++ simple apply allReturns_step_let; intros _.
-              simple apply allReturns_step_let; intros mePcc.
+           ++ simple apply allReturns_step_let; intros mePcc.
               repeat step_allReturns; intros Hr; destruct (noRedirect_facts a _ predPc Hr) as [_ [Hcc _]].
               exfalso; exact (mret_contra pcc (nsCf a) mePcc Hok0 Hao Hcj (Hcc eq_refl)).
 Qed.

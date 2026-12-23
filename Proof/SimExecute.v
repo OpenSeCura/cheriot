@@ -550,7 +550,6 @@ Section AluExecutionLemmas.
     assert (Hcsr : evalExpr ((Var type (TaggedUnion ScrCsrIdx) sDest) `? "Csr") = true)
       by (apply bits1_eqb_0_false_1_true; exact Hscr).
     rewrite Hcsr in Hvirt; cbn [andb] in Hvirt.
-    apply evalActionPropGen_LetAction_cong; intros s2 ?.
     apply evalActionPropGen_LetExp_eval_cong.
     apply evalActionPropGen_LetAction_cong; intros s3 csrPhys.
     apply evalActionPropGen_LetExp_eq_cong; [| intros ?; reflexivity].
