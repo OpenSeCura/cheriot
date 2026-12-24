@@ -45,10 +45,10 @@ Our ISA specification (and hence the implementation) has the following intention
    - `mip`'s `MEIP` and `MTIP` bits reflect the peripheral interrupt pending registers in `Plic.v` and `Clint.v` and cannot be written.
    - `MSIP` (bit 3) is a stored bit: a CSR write to `mip` (which needs `ASR`) changes only `MSIP`. Interrupt return (`MiRet`) clears it.
 
-8. **`WFI` Decoded as an Alias for `ECALL`**:
-   - In `Decoder.v`, `WFI` (`SYSTEM` opcode with `funct3 = 0` and `csrAddr = 0x105`) is decoded as part of `isECall`, raising `EXC_ECallM` (`mcause = 11`).
+8. **`WFI` Is an Illegal Instruction**:
+   - There is no wait-for-interrupt state; `WFI` (`SYSTEM` opcode with `funct3 = 0` and `csrAddr = 0x105`) raises `EXC_IllegalInst`.
    - In the CHERIoT RTOS switcher, `ECALL` (`mcause = 11`) is a yield: the exception handler sets `MSIP`, the interrupt handler calls the scheduler (`scheduler::exception_entry`), which expires any elapsed timers (`Timer::expiretimers()`) and switches to the next runnable thread (`Thread::schedule()`), and the exception handler returns past the `ECALL` when the thread resumes.
-   - Since `WFI` is executed in the idle thread loop (`wfi; j .Lidle_loop` in `boot.S`) when all user threads are sleeping, treating `WFI` as `ECALL` causes the idle thread to immediately yield into the scheduler, poll `mtime` to wake up any threads whose timeout has elapsed, and switch threads without requiring dedicated `WFI` stall state.
+   - The idle thread loop in `boot.S` is `ecall; j .Lidle_loop`: when all user threads are sleeping, it yields into the scheduler, which polls `mtime` to wake up any threads whose timeout has elapsed.
 
 9. **Revoker's epoch is read-only**:
    - This prevents conflicts if software tries to write the epoch mid-sweep

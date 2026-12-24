@@ -114,7 +114,7 @@ Section DecodeUncompressed.
     LetE isSysZero: Bool <- And [ #isSystem; isZero #funct3 ] ;
     (* mret (0x302) or MiRet (interrupt return, the sret encoding 0x102); ControlFlow tells them apart *)
     LetE isMret   : Bool <- And [ #isSysZero; Or [ Eq #csrAddr $0x302; Eq #csrAddr $0x102 ] ] ;
-    LetE isECall  : Bool <- And [ #isSysZero; Or [ isZero #csrAddr; Eq #csrAddr $0x105 ] ] ;
+    LetE isECall  : Bool <- And [ #isSysZero; isZero #csrAddr ] ;
     LetE isEBreak : Bool <- And [ #isSysZero; Eq #csrAddr $1 ] ;
 
     (* CHERIoT Operations (Opcode 0x5B) *)
