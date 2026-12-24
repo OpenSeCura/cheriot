@@ -49,8 +49,6 @@ Definition MEIP_Bit       := 11.
 Definition MTIP_Bit       := 7.
 Definition MSIP_Bit       := 3.
 
-Definition MstatusMIE_Bit  : nat := 3%nat.
-Definition MstatusMPIE_Bit : nat := 7%nat.
 
 Definition RegIdxSz       := 5.
 Definition CsrAddrSz      := 12.
@@ -593,27 +591,20 @@ Record CsrEntry := {
   csrInit       : Z
 }.
 
-Definition PhysicalCsrTable := [
+(* mip is the only CSR whose read also depends on the interrupt wires: its MEIP and MTIP bits are
+   the wires, and only its MSIP bit is stored (a write keeps only that bit). *)
+Definition CsrTable := [
   {| csrName := "mcycle"    ; csrAddr := 0xb00 ; csrReadNoAsr := true  ; csrWriteNoAsr := false ; csrInit := 0 |} ;
   {| csrName := "mcycleh"   ; csrAddr := 0xb80 ; csrReadNoAsr := true  ; csrWriteNoAsr := false ; csrInit := 0 |} ;
   {| csrName := "minstret"  ; csrAddr := 0xb02 ; csrReadNoAsr := true  ; csrWriteNoAsr := false ; csrInit := 0 |} ;
   {| csrName := "minstreth" ; csrAddr := 0xb82 ; csrReadNoAsr := true  ; csrWriteNoAsr := false ; csrInit := 0 |} ;
-  {| csrName := "mstatus"   ; csrAddr := 0x300 ; csrReadNoAsr := false ; csrWriteNoAsr := false ; csrInit := 0 |} ;
   {| csrName := "mie"       ; csrAddr := 0x304 ; csrReadNoAsr := false ; csrWriteNoAsr := false ; csrInit := 0 |} ;
   {| csrName := "mcause"    ; csrAddr := 0x342 ; csrReadNoAsr := false ; csrWriteNoAsr := false ; csrInit := 0 |} ;
   {| csrName := "mtval"     ; csrAddr := 0x343 ; csrReadNoAsr := false ; csrWriteNoAsr := false ; csrInit := 0 |} ;
   {| csrName := "mshwm"     ; csrAddr := 0xbc1 ; csrReadNoAsr := false ; csrWriteNoAsr := false ; csrInit := 0 |} ;
-  {| csrName := "mshwmb"    ; csrAddr := 0xbc2 ; csrReadNoAsr := false ; csrWriteNoAsr := false ; csrInit := 0 |}
-].
-
-(* Virtual CSRs have no backing register: reads are synthesised and writes are dropped.
-   They are appended last, so a physical CSR has the same index in both tables and an
-   index taken from VirtualCsrTable is out of range for the physical register list. *)
-Definition VirtualCsrTable := [
+  {| csrName := "mshwmb"    ; csrAddr := 0xbc2 ; csrReadNoAsr := false ; csrWriteNoAsr := false ; csrInit := 0 |} ;
   {| csrName := "mip"       ; csrAddr := 0x344 ; csrReadNoAsr := false ; csrWriteNoAsr := false ; csrInit := 0 |}
 ].
-
-Definition CsrTable := PhysicalCsrTable ++ VirtualCsrTable.
 
 (* Lookup Functions by Name for CsrTable *)
 Fixpoint getCsrEntryFromList (s : string) (table : list (CsrEntry * Z)) : option (CsrEntry * Z) :=
@@ -655,16 +646,6 @@ Definition getCsrIdx (s : string) := forceOption (getCsrIdxByName s).
 Definition getCsrAllowReadNoAsr (s : string) := forceOption (getCsrAllowReadNoAsrByName s).
 Definition getCsrAllowWriteNoAsr (s : string) := forceOption (getCsrAllowWriteNoAsrByName s).
 
-(* Index into the physical register list. Undefined (unit, hence a type error at every
-   use site) for a virtual CSR, which by construction has no backing register. *)
-Definition getCsrPhysicalIdxByName (s : string) : option Z :=
-  match getCsrEntryFromList s (enumerate PhysicalCsrTable) with
-  | Some (_, idx) => Some idx
-  | None => None
-  end.
-
-Definition getCsrPhysicalIdx (s : string) := forceOption (getCsrPhysicalIdxByName s).
-
 Record ScrEntry := {
   scrName     : string ;
   scrAddr     : Z ;
@@ -677,7 +658,10 @@ Definition ScrTable (pcAddrInit : Z) := [
   {| scrName := "Mtcc"      ; scrAddr := 28 ; scrReadOnly := false ; scrInit := ExecRoot pcAddrInit |} ;
   {| scrName := "Mtdc"      ; scrAddr := 29 ; scrReadOnly := false ; scrInit := MemRoot 0           |} ;
   {| scrName := "Mscratchc" ; scrAddr := 30 ; scrReadOnly := false ; scrInit := SealRoot 0          |} ;
-  {| scrName := "MePcc"     ; scrAddr := 31 ; scrReadOnly := false ; scrInit := ExecRoot pcAddrInit |}
+  {| scrName := "MePcc"     ; scrAddr := 31 ; scrReadOnly := false ; scrInit := ExecRoot pcAddrInit |} ;
+  {| scrName := "Mitcc"     ; scrAddr := 25 ; scrReadOnly := false ; scrInit := ExecRoot pcAddrInit |} ;
+  {| scrName := "MiPcc"     ; scrAddr := 26 ; scrReadOnly := false ; scrInit := getDefault _        |} ;
+  {| scrName := "Miscratchc"; scrAddr := 27 ; scrReadOnly := false ; scrInit := getDefault _        |}
 ].
 
 (* Structural derivations below (indices, addresses, width) use (ScrTable 0).
@@ -801,23 +785,15 @@ End ExceptionConstructors.
 Section CsrHelpers.
   Variable ty : Kind -> Type.
 
-  Definition getMstatusMIE (mstatus : Expr ty (Bit Xlen)) : Expr ty Bool :=
-    (FromBit (Array (Z.to_nat Xlen) Bool) mstatus)$[MstatusMIE_Bit].
+  (* mie holds a single bit, the global interrupt enable, in bit 0 *)
+  Definition getMie (mie : Expr ty (Bit Xlen)) : Expr ty Bool :=
+    (FromBit (Array (Z.to_nat Xlen) Bool) mie)$[0%nat].
 
-  Definition getMstatusMPIE (mstatus : Expr ty (Bit Xlen)) : Expr ty Bool :=
-    (FromBit (Array (Z.to_nat Xlen) Bool) mstatus)$[MstatusMPIE_Bit].
+  Definition getMipMSIP (mip : Expr ty (Bit Xlen)) : Expr ty Bool :=
+    (FromBit (Array (Z.to_nat Xlen) Bool) mip)$[Z.to_nat MSIP_Bit].
 
-  Definition getMieMEIE (mie : Expr ty (Bit Xlen)) : Expr ty Bool :=
-    (FromBit (Array (Z.to_nat Xlen) Bool) mie)$[Z.to_nat MEIP_Bit].
-
-  Definition getMieMTIE (mie : Expr ty (Bit Xlen)) : Expr ty Bool :=
-    (FromBit (Array (Z.to_nat Xlen) Bool) mie)$[Z.to_nat MTIP_Bit].
-
-  Definition setMstatusMIE (mstatus : Expr ty (Bit Xlen)) (mie : Expr ty Bool) : Expr ty (Bit Xlen) :=
-    ToBit ((FromBit (Array (Z.to_nat Xlen) Bool) mstatus)$[MstatusMIE_Bit <- mie]).
-
-  Definition setMstatusMPIE (mstatus : Expr ty (Bit Xlen)) (mpie : Expr ty Bool) : Expr ty (Bit Xlen) :=
-    ToBit ((FromBit (Array (Z.to_nat Xlen) Bool) mstatus)$[MstatusMPIE_Bit <- mpie]).
+  Definition createMie (mie : Expr ty Bool) : Expr ty (Bit Xlen) :=
+    ZeroExtendTo Xlen (ToBit mie).
 
   Definition encodeCheriMtval (mtval : Expr ty CheriMtval) : Expr ty (Bit Xlen) :=
     ZeroExtendTo Xlen (ToBit mtval).
@@ -825,12 +801,14 @@ Section CsrHelpers.
   Definition encodeMcause (mcause : Expr ty (Bit 5)) : Expr ty (Bit Xlen) :=
     ZeroExtendTo Xlen mcause.
 
-  Definition createMip (meip mtip : Expr ty Bool) : Expr ty (Bit Xlen) :=
+  Definition createMip (meip mtip msip : Expr ty Bool) : Expr ty (Bit Xlen) :=
     {< Const ty (Bit (Xlen - MEIP_Bit - 1)) Zmod.zero ,
        ToBit meip ,
        Const ty (Bit (MEIP_Bit - MTIP_Bit - 1)) Zmod.zero ,
        ToBit mtip ,
-       Const ty (Bit MTIP_Bit) Zmod.zero >}.
+       Const ty (Bit (MTIP_Bit - MSIP_Bit - 1)) Zmod.zero ,
+       ToBit msip ,
+       Const ty (Bit MSIP_Bit) Zmod.zero >}.
 End CsrHelpers.
 
 Section Decoders.
@@ -860,13 +838,9 @@ Section Decoders.
     Or (map (fun e => Eq #addr $(e.(csrAddr)))
             (filter (fun e => e.(csrWriteNoAsr)) CsrTable)).
 
-  (* Software may not write a virtual CSR: there is no register behind it. *)
-  Definition csrIsVirtualDecoder (addr : ty (Bit CsrAddrSz)) : Expr ty Bool :=
-    Or (map (fun e => Eq #addr $(e.(csrAddr))) VirtualCsrTable).
-
-  Definition csrIdxIsVirtual (idx : ty (Bit CsrIdxSz)) : Expr ty Bool :=
-    Or (map (fun '(_, vIdx) => Eq #idx $vIdx)
-            (skipn (length PhysicalCsrTable) (enumerate CsrTable))).
+  (* The CSR whose read depends on the interrupt wires (mip) *)
+  Definition csrIdxMip (idx : ty (Bit CsrIdxSz)) : Expr ty Bool :=
+    Eq #idx $(getCsrIdx "mip").
 
   Definition scrIsReadOnlyDecoder (addr : ty (Bit ScrAddrSz)) : Expr ty Bool :=
     Or (map (fun e => Eq #addr $(e.(scrAddr)))
@@ -1147,7 +1121,7 @@ Definition CjalrOp := STRUCT_TYPE {
 
 Definition ControlFlowAddrECapOpType := [
   ("Cjalr"%string, CjalrOp) ;
-  ("Mret"%string,  Bit 0)
+  ("Mret"%string,  Bool)   (* true for MiRet (interrupt return, the sret encoding) *)
 ].
 Definition ControlFlowAddrECapOp := TaggedUnion ControlFlowAddrECapOpType.
 
@@ -1244,7 +1218,7 @@ Section RfTree.
   Definition csrLeaves : list (Tree Elem) :=
     map (fun e =>
       Leaf e.(csrName) (EReg (Build_Reg (Bit Xlen) (Some (Zmod.of_Z _ e.(csrInit)))))
-    ) PhysicalCsrTable.
+    ) CsrTable.
 
   Definition rfTree : Tree Elem :=
     Node "" [
@@ -1273,11 +1247,11 @@ Section RfTree.
            (getTreeRegsOfKind (Bit Xlen) (getNode np_csrs))).
 
   Abbreviation incrementDXlenCsr lowCsr highCsr :=
-    (LetA currLow  : Bit Xlen  <- readRegsList csrPathsWithKind ($(getCsrPhysicalIdx lowCsr) : Expr _ (Bit CsrIdxSz)) ;
-     LetA currHigh : Bit Xlen  <- readRegsList csrPathsWithKind ($(getCsrPhysicalIdx highCsr) : Expr _ (Bit CsrIdxSz)) ;
+    (LetA currLow  : Bit Xlen  <- readRegsList csrPathsWithKind ($(getCsrIdx lowCsr) : Expr _ (Bit CsrIdxSz)) ;
+     LetA currHigh : Bit Xlen  <- readRegsList csrPathsWithKind ($(getCsrIdx highCsr) : Expr _ (Bit CsrIdxSz)) ;
      Let  newVal   : Bit DXlen <- Add [ {< #currHigh, #currLow >} ; $1 ] ;
-     Act (writeRegsList csrPathsWithKind ($(getCsrPhysicalIdx lowCsr) : Expr _ (Bit CsrIdxSz)) (TruncLsb Xlen Xlen #newVal)) ;
-     writeRegsList csrPathsWithKind ($(getCsrPhysicalIdx highCsr) : Expr _ (Bit CsrIdxSz)) (TruncMsb Xlen Xlen #newVal)).
+     Act (writeRegsList csrPathsWithKind ($(getCsrIdx lowCsr) : Expr _ (Bit CsrIdxSz)) (TruncLsb Xlen Xlen #newVal)) ;
+     writeRegsList csrPathsWithKind ($(getCsrIdx highCsr) : Expr _ (Bit CsrIdxSz)) (TruncMsb Xlen Xlen #newVal)).
 
   Section CsrHelpers.
     Variable ty : Kind -> Type.
@@ -1289,13 +1263,13 @@ Section RfTree.
       incrementDXlenCsr "mcycle" "mcycleh".
 
     Definition updateMshwmOnStore (stAddr : ty Addr) : Action ty rfTree (Bit 0) :=
-      LetA mshwm        : Bit Xlen <- readRegsList csrPathsWithKind ($(getCsrPhysicalIdx "mshwm") : Expr _ (Bit CsrIdxSz)) ;
-      LetA mshwmb       : Bit Xlen <- readRegsList csrPathsWithKind ($(getCsrPhysicalIdx "mshwmb") : Expr _ (Bit CsrIdxSz)) ;
+      LetA mshwm        : Bit Xlen <- readRegsList csrPathsWithKind ($(getCsrIdx "mshwm") : Expr _ (Bit CsrIdxSz)) ;
+      LetA mshwmb       : Bit Xlen <- readRegsList csrPathsWithKind ($(getCsrIdx "mshwmb") : Expr _ (Bit CsrIdxSz)) ;
       Let  shouldUpdate : Bool     <- And [ Uge #stAddr #mshwmb ; Ult #stAddr #mshwm ] ;
       If #shouldUpdate Then (
         Let alignedAddr : Bit Xlen <- {< TruncMsb (AddrSz - LgMshwmAlign) LgMshwmAlign #stAddr,
                                          Const ty (Bit LgMshwmAlign) (bits.of_Z LgMshwmAlign 0) >} ;
-        Act (writeRegsList csrPathsWithKind ($(getCsrPhysicalIdx "mshwm") : Expr _ (Bit CsrIdxSz)) #alignedAddr) ;
+        Act (writeRegsList csrPathsWithKind ($(getCsrIdx "mshwm") : Expr _ (Bit CsrIdxSz)) #alignedAddr) ;
         Retv
       ) ;
       Retv.

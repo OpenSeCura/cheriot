@@ -231,14 +231,17 @@ Section Redirect.
 
   (* While a later execute slot of the cycle may still proceed (`canProceed` set, `firstSlot`
    * clear), the hand-off agrees with the state it stands for: the same head when it has one, the
-   * PCC, no pending redirect, and the dataMem-full check in the safe direction (a later slot may
-   * wait without need, never proceed without cause). *)
+   * PCC, no pending redirect, the dataMem-full check in the safe direction (a later slot may
+   * wait without need, never proceed without cause), and mie; and MIE && MSIP is false,
+   * as the sequential commit that left the hand-off saw no interrupt pending. *)
   Definition HandInv (s1 : IState) : Prop :=
     ex_canProceed (ACC iExec s1) = true -> ex_firstSlot (ACC iExec s1) = false ->
     let h := ex_handoff (ACC iExec s1) in
     ((hoHead h).(Snd).(Fst) = true -> hoHead h = hdHead s1) /\
     hoPcc h = ACC iPcc s1 /\ hoRedir h = false /\ iRedirValid s1 = false /\
-    (hdDmFull s1 = true -> hoDmFull h = true).
+    (hdDmFull s1 = true -> hoDmFull h = true) /\
+    hoMie h = rfMie pcAddrInit (ACC iRf s1) /\
+    andb (rfMie pcAddrInit (ACC iRf s1)) (rfMsip pcAddrInit (ACC iRf s1)) = false.
 
   (* A step that keeps the execute registers and changes the rest only in allowed ways *)
   Lemma HandInv_frame :
@@ -250,17 +253,21 @@ Section Redirect.
       ACC iPcc s' = ACC iPcc s ->
       (iRedirValid s = false -> iRedirValid s' = false) ->
       (hdDmFull s' = true -> hdDmFull s = true) ->
+      rfIntBits pcAddrInit (ACC iRf s') = rfIntBits pcAddrInit (ACC iRf s) ->
       HandInv s -> HandInv s'.
   Proof.
-    intros s s' Ecp Efs Eh Ehd Ep Erv Ef H Hcp Hfs.
+    intros s s' Ecp Efs Eh Ehd Ep Erv Ef Ei H Hcp Hfs.
     rewrite Ecp in Hcp; rewrite Efs in Hfs.
-    destruct (H Hcp Hfs) as [I1 [I2 [I3 [I4 I5]]]]; cbv zeta in *; rewrite Eh.
-    split; [| split; [| split; [| split]]].
+    destruct (H Hcp Hfs) as [I1 [I2 [I3 [I4 [I5 [I6 I7]]]]]]; cbv zeta in *; rewrite Eh.
+    pose proof (rfIntBits_mie pcAddrInit _ _ Ei) as Em; pose proof (rfIntBits_msip pcAddrInit _ _ Ei) as Es.
+    split; [| split; [| split; [| split; [| split; [| split]]]]].
     - intros Hv; rewrite (I1 Hv); symmetry; apply Ehd; rewrite <- (I1 Hv); exact Hv.
     - rewrite Ep; exact I2.
     - exact I3.
     - exact (Erv I4).
     - intros Hf; exact (I5 (Ef Hf)).
+    - rewrite Em; exact I6.
+    - rewrite Em, Es; exact I7.
   Qed.
 
   (* A step that keeps everything the hand-off looks at *)

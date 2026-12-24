@@ -134,11 +134,10 @@ Section GhostChain.
   Definition geAluOut (rf0 : RfSt) (e : GEntry) : type AluOutUnion :=
     evalAluOut (readPcc rf0) (geAluIn rf0 e).
 
-  (* One instruction step of the chain, `rf0 -> rf1`. A chain entry never reads a virtual CSR
-   * (`mip`): the impl executes such a read only when nothing is pending, so the spec replays the
+  (* One instruction step of the chain, `rf0 -> rf1`. A chain entry never reads `mip`: the impl executes such a read only when nothing is pending, so the spec replays the
    * entry with its own interrupt latches. *)
   Definition GInstStep (rf0 rf1 : RfSt) (e : GEntry) : Prop :=
-    isVirtualCsrAluOut (ge_aluOut e) = false /\
+    isMipCsrAluOut (ge_aluOut e) = false /\
     ge_aluOut e = geAluOut rf0 e /\
     evalIsInterruptPending pcAddrInit (ge_meip e) (ge_mtip e) rf0 = false /\
     exists (execOut : type ExecuteOut) (rfMid : RfSt),
@@ -246,6 +245,207 @@ Section GhostChain.
       by (intros i; exact (readCsr_writeGprVal pcAddrInit i d v rf)).
     unfold evalIsInterruptPending; rewrite !Hr; reflexivity.
   Qed.
+
+  (* --- mie and mip.MSIP across writes that leave mie and mip alone --- *)
+
+  Lemma NoDup_csrPathsWithKind :
+    NoDup (map (fun r : RegOfKind (Bit Xlen) => r.(rk_path).(regPath)) (csrPathsWithKind pcAddrInit)).
+  Proof.
+    apply NoDup_regPath_of_leafPath_id.
+    cbn [csrPathsWithKind map rk_path regPath leafPath_id].
+    repeat (constructor; [simpl; intuition congruence |]); constructor.
+  Qed.
+
+  Lemma readCsr_updCsr_other :
+    forall i j v rf, i <> j -> readCsr pcAddrInit i (updCsr pcAddrInit j v rf) = readCsr pcAddrInit i rf.
+  Proof.
+    intros i j v rf H; unfold readCsr, updCsr.
+    apply evalReadRegsList_evalWriteRegsList_other; [exact NoDup_csrPathsWithKind | exact H].
+  Qed.
+
+  Definition mieIdx : bits CsrIdxSz := Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "mie").
+  Definition mipIdx : bits CsrIdxSz := Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "mip").
+
+  Lemma readCsr_writeGprList :
+    forall idx (i : bits RegIdxSzReal) v s,
+      readCsr pcAddrInit idx (evalWriteRegsList (gprPathsWithKind pcAddrInit) i v s) = readCsr pcAddrInit idx s.
+  Proof.
+    intros idx i v s; apply readCsr_Snd_Snd_Fst_ext.
+    exact (f_equal (fun x => x.(Snd).(Fst))
+             (proj1 (evalWriteRegsListHelper_child0 (gprPathsWithKind pcAddrInit) 0 i v s s
+                       (gprPaths_all_child0 pcAddrInit)))).
+  Qed.
+
+  Lemma readCsr_writeCsrList :
+    forall idx (i : bits CsrIdxSz) v s, idx <> i ->
+      readCsr pcAddrInit idx (evalWriteRegsList (csrPathsWithKind pcAddrInit) i v s) = readCsr pcAddrInit idx s.
+  Proof. intros idx i v s H; exact (readCsr_updCsr_other idx i v s H). Qed.
+
+  Local Opaque gprPathsWithKind scrPathsWithKind csrPathsWithKind readCsr.
+  Local Strategy opaque [gprPathsWithKind scrPathsWithKind csrPathsWithKind readCsr].
+
+  (* A register-file action that writes no CSR at the index idx *)
+  Inductive PreservesCsr (idx : bits CsrIdxSz) :
+    forall {k : Kind}, Action type (rfTree pcAddrInit) k -> Prop :=
+    | PC_Return      : forall {k} e, PreservesCsr idx (@Return type _ k e)
+    | PC_LetExp      : forall {k k'} nm e cont,
+                         (forall v, PreservesCsr idx (cont v)) ->
+                         PreservesCsr idx (@LetExp type _ k k' nm e cont)
+    | PC_LetAction   : forall {k k'} nm a cont,
+                         PreservesCsr idx a ->
+                         (forall v, PreservesCsr idx (cont v)) ->
+                         PreservesCsr idx (@LetAction type _ k k' nm a cont)
+    | PC_IfElse      : forall {k k'} (nm : string) (c : Expr type Bool)
+                              (ta fa : Action type _ k') (cont : type k' -> Action type _ k),
+                         PreservesCsr idx ta -> PreservesCsr idx fa ->
+                         (forall v, PreservesCsr idx (cont v)) ->
+                         PreservesCsr idx (IfElse nm c ta fa cont)
+    | PC_readRegs    : forall {vK sz} (p : list (@RegOfKind (rfTree pcAddrInit) vK)) (i : Expr type (Bit sz)),
+                         PreservesCsr idx (readRegsList p i)
+    | PC_writeGpr    : forall (i : Expr type (Bit RegIdxSzReal)) v,
+                         PreservesCsr idx (writeRegsList (gprPathsWithKind pcAddrInit) i v)
+    | PC_writeCsr    : forall (i : Expr type (Bit CsrIdxSz)) v,
+                         idx <> evalExpr i ->
+                         PreservesCsr idx (writeRegsList (csrPathsWithKind pcAddrInit) i v).
+
+  Lemma evalActionPropGen_PreservesCsr :
+    forall idx {k : Kind} (a : Action type (rfTree pcAddrInit) k),
+      PreservesCsr idx a ->
+      forall env s P,
+        evalActionPropGen env a s P ->
+        evalActionPropGen env a s (fun s' r => readCsr pcAddrInit idx s' = readCsr pcAddrInit idx s /\ P s' r).
+  Proof.
+    intros idx k a Hpc; induction Hpc; intros env s P HP.
+    - cbn [evalActionPropGen] in HP |- *; exact (conj eq_refl HP).
+    - cbn [evalActionPropGen] in HP |- *; exact (H0 (evalExpr e) env s P HP).
+    - cbn [evalActionPropGen] in HP |- *.
+      eapply evalActionPropGen_mono; [| exact (IHHpc env s _ HP)].
+      intros sm vm [Heq1 HPm]; cbn beta.
+      eapply evalActionPropGen_mono; [| exact (H0 vm env sm P HPm)].
+      intros s' r [Heq2 HPs]; exact (conj (eq_trans Heq2 Heq1) HPs).
+    - cbn [evalActionPropGen] in HP |- *; destruct (evalExpr c).
+      + eapply evalActionPropGen_mono; [| exact (IHHpc1 env s _ HP)].
+        intros sm vm [Heq1 HPm]; cbn beta.
+        eapply evalActionPropGen_mono; [| exact (H0 vm env sm P HPm)].
+        intros s' r [Heq2 HPs]; exact (conj (eq_trans Heq2 Heq1) HPs).
+      + eapply evalActionPropGen_mono; [| exact (IHHpc2 env s _ HP)].
+        intros sm vm [Heq1 HPm]; cbn beta.
+        eapply evalActionPropGen_mono; [| exact (H0 vm env sm P HPm)].
+        intros s' r [Heq2 HPs]; exact (conj (eq_trans Heq2 Heq1) HPs).
+    - rewrite evalActionPropGen_readRegsList in HP |- *; exact (conj eq_refl HP).
+    - rewrite evalActionPropGen_writeRegsList in HP |- *.
+      split; [exact (readCsr_writeGprList idx (evalExpr i) (evalExpr v) s) | exact HP].
+    - rewrite evalActionPropGen_writeRegsList in HP |- *.
+      split; [exact (readCsr_writeCsrList idx (evalExpr i) (evalExpr v) s H) | exact HP].
+  Qed.
+
+  Local Transparent readCsr.
+  Local Strategy transparent [readCsr].
+
+  Lemma PreservesCsr_SemAction :
+    forall idx {k : Kind} (a : Action type (rfTree pcAddrInit) k) env s s' r,
+      PreservesCsr idx a -> SemAction env a s s' r -> readCsr pcAddrInit idx s' = readCsr pcAddrInit idx s.
+  Proof.
+    intros idx k a env s s' r Hpc Hs.
+    rewrite SemAction_iff_evalActionPropGen in Hs.
+    apply (evalActionPropGen_PreservesCsr idx a Hpc) in Hs.
+    destruct (evalActionPropGen_to_SemAction a s _ Hs) as [n [r' [_ [E [-> _]]]]].
+    exact E.
+  Qed.
+
+  Lemma idx_ne : forall (i j : bits CsrIdxSz), Zmod.eqb i j = false -> i <> j.
+  Proof. intros i j H E; subst j; rewrite Zmod.eqb_refl in H; discriminate H. Qed.
+
+  (* incrementMinstret writes only minstret and minstreth *)
+  Lemma PreservesCsr_incrementMinstret :
+    forall idx,
+      idx <> Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "minstret") ->
+      idx <> Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "minstreth") ->
+      PreservesCsr idx (@incrementMinstret pcAddrInit type).
+  Proof.
+    intros idx H1 H2; unfold incrementMinstret.
+    apply PC_LetAction; [apply PC_readRegs | intros ?].
+    apply PC_LetAction; [apply PC_readRegs | intros ?].
+    apply PC_LetExp; intros ?.
+    apply PC_LetAction; [apply PC_writeCsr; exact H1 | intros ?].
+    apply PC_writeCsr; exact H2.
+  Qed.
+
+  Lemma PreservesCsr_executeSequential :
+    forall idx pcc a,
+      idx <> Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "minstret") ->
+      idx <> Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "minstreth") ->
+      PreservesCsr idx (@executeSequential pcAddrInit type pcc a).
+  Proof.
+    intros idx pcc a H1 H2; unfold executeSequential.
+    repeat (apply PC_LetExp; intros ?).
+    apply PC_LetAction; [apply PreservesCsr_incrementMinstret; assumption | intros ?].
+    apply PC_IfElse.
+    - apply PC_IfElse; [apply PC_writeGpr | apply PC_Return | intros ?; apply PC_Return].
+    - apply PC_LetExp; intros ?; apply PC_Return.
+    - intros ?; apply PC_Return.
+  Qed.
+
+  Lemma mie_ne_minstret : mieIdx <> Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "minstret").
+  Proof. apply idx_ne; reflexivity. Qed.
+  Lemma mie_ne_minstreth : mieIdx <> Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "minstreth").
+  Proof. apply idx_ne; reflexivity. Qed.
+  Lemma mip_ne_minstret : mipIdx <> Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "minstret").
+  Proof. apply idx_ne; reflexivity. Qed.
+  Lemma mip_ne_minstreth : mipIdx <> Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "minstreth").
+  Proof. apply idx_ne; reflexivity. Qed.
+  Lemma mie_ne_mcycle : mieIdx <> evalExpr ($(getCsrIdx "mcycle") : Expr type (Bit CsrIdxSz)).
+  Proof. apply idx_ne; reflexivity. Qed.
+  Lemma mie_ne_mcycleh : mieIdx <> evalExpr ($(getCsrIdx "mcycleh") : Expr type (Bit CsrIdxSz)).
+  Proof. apply idx_ne; reflexivity. Qed.
+  Lemma mip_ne_mcycle : mipIdx <> evalExpr ($(getCsrIdx "mcycle") : Expr type (Bit CsrIdxSz)).
+  Proof. apply idx_ne; reflexivity. Qed.
+  Lemma mip_ne_mcycleh : mipIdx <> evalExpr ($(getCsrIdx "mcycleh") : Expr type (Bit CsrIdxSz)).
+  Proof. apply idx_ne; reflexivity. Qed.
+
+  (* The pair (MIE, MSIP) of a register file *)
+  Definition rfIntBits (rf : RfSt) : bool * bool := (rfMie pcAddrInit rf, rfMsip pcAddrInit rf).
+
+  Lemma rfIntBits_ext :
+    forall rf1 rf2,
+      readCsr pcAddrInit mieIdx rf2 = readCsr pcAddrInit mieIdx rf1 ->
+      readCsr pcAddrInit mipIdx rf2 = readCsr pcAddrInit mipIdx rf1 ->
+      rfIntBits rf2 = rfIntBits rf1.
+  Proof.
+    intros rf1 rf2 E1 E2; unfold rfIntBits.
+    rewrite (rfMie_ext pcAddrInit rf1 rf2 E1), (rfMsip_ext pcAddrInit rf1 rf2 E2); reflexivity.
+  Qed.
+
+  Lemma rfIntBits_mie : forall rf1 rf2, rfIntBits rf2 = rfIntBits rf1 -> rfMie pcAddrInit rf2 = rfMie pcAddrInit rf1.
+  Proof. intros rf1 rf2 E; exact (f_equal fst E). Qed.
+  Lemma rfIntBits_msip : forall rf1 rf2, rfIntBits rf2 = rfIntBits rf1 -> rfMsip pcAddrInit rf2 = rfMsip pcAddrInit rf1.
+  Proof. intros rf1 rf2 E; exact (f_equal snd E). Qed.
+
+  Lemma rfIntBits_writeGprVal : forall d v rf, rfIntBits (writeGprVal pcAddrInit d v rf) = rfIntBits rf.
+  Proof. intros d v rf; apply rfIntBits_ext; apply readCsr_writeGprVal. Qed.
+
+  Lemma rfIntBits_writePcc : forall v rf, rfIntBits (writePcc v rf) = rfIntBits rf.
+  Proof. intros v rf; apply rfIntBits_ext; apply readCsr_updGpr. Qed.
+
+  Lemma rfIntBits_incr : forall rf, rfIntBits (evalIncrementMcycle pcAddrInit rf) = rfIntBits rf.
+  Proof.
+    intros rf; apply rfIntBits_ext; unfold evalIncrementMcycle; cbv zeta;
+      rewrite !readCsr_updCsr_other;
+      first [reflexivity | exact mie_ne_mcycle | exact mie_ne_mcycleh
+            | exact mip_ne_mcycle | exact mip_ne_mcycleh].
+  Qed.
+
+  Lemma rfIntBits_executeSequential :
+    forall env pcc a rf rf' r,
+      SemAction env (@executeSequential pcAddrInit type pcc a) rf rf' r -> rfIntBits rf' = rfIntBits rf.
+  Proof.
+    intros env pcc a rf rf' r Hs; apply rfIntBits_ext.
+    - exact (PreservesCsr_SemAction _ _ env rf rf' r
+               (PreservesCsr_executeSequential _ pcc a mie_ne_minstret mie_ne_minstreth) Hs).
+    - exact (PreservesCsr_SemAction _ _ env rf rf' r
+               (PreservesCsr_executeSequential _ pcc a mip_ne_minstret mip_ne_minstreth) Hs).
+  Qed.
+
 
   Lemma geAluIn_writeGprVal :
     forall e d v rf,

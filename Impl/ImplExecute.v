@@ -33,14 +33,16 @@ Section ExecuteStage.
    * that the next slot does not re-read state through this slot's other writes: the head of
    * decodeToAluBuf after the dequeue, the PCC it wrote, and the checks it leaves unchanged.
    * The dataMem-empty and no-write checks are not handed off: a later slot treats them as false,
-   * so an op that needs them (a virtual CSR read) waits for the first slot of the next cycle.
+   * so an op that needs them (a read of mip) waits for the first slot of the next cycle.
+   * `mie` is the mie CSR as the first slot of the cycle read it.
    * It is cleared when a slot starts and at the end of every cycle, so it holds a constant at
    * the clock edge, like `canProceed`. *)
   Definition ExecHandoff := STRUCT_TYPE {
     "head"             :: Option DecodeToAluEntry ;
     "pcc"              :: FullECapWithTag ;
     "redirPending"     :: Bool ;
-    "dataMemIn_isFull" :: Bool
+    "dataMemIn_isFull" :: Bool ;
+    "mie"              :: Bool
   }.
 
   Definition implExecuteTree : Tree Elem :=
@@ -161,6 +163,7 @@ Section ExecuteStage.
   Local Abbreviation mulDivTree := (mulDivIfc ty).(mulDivTree).
   Local Abbreviation coreTree := (coreTree rfTree bpTree memTree fetchTree decodeTree implExecuteTree dataMemTree mulDivTree).
   Local Abbreviation gprPathsWithKind := (gprPathsWithKind pcAddrInit).
+  Local Abbreviation csrPathsWithKind := (csrPathsWithKind pcAddrInit).
   Local Abbreviation isInterruptPending := (isInterruptPending pcAddrInit).
   Local Abbreviation executeInterrupt := (executeInterrupt pcAddrInit).
   Local Abbreviation executeSequential := (executeSequential pcAddrInit).
@@ -198,7 +201,7 @@ Section ExecuteStage.
    *
    * - Precondition: decodeToAluBuf is non-empty, the target input FIFO
    *                 (dataMem / mul / div) is not full when applicable, and
-   *                 if an enabled interrupt is pending (or a virtual CSR is
+   *                 if an enabled interrupt is pending (or mip is
    *                 read), the dataMem (Mem/Fence) pipeline is empty and no
    *                 accepted store is still waiting in the memory.
    * - Action:       Dequeue d2aEntry { aluIn, predPc, execEpoch } from
@@ -241,6 +244,8 @@ Section ExecuteStage.
        * stale. In the pipeline `applyRedirect` runs first in the cycle, so this is never set here. *)
       LetA redirPendingReg     : Bool                    <- liftAction np_execute (@redirectPending ty) ;
       LetA pccReg              : FullECapWithTag         <- liftAction np_rf (readRegsList gprPathsWithKind ($0 : Expr ty (Bit RegIdxSzReal))) ;
+      LetA mieReg              : Bit Xlen                <- liftAction np_rf (readRegsList csrPathsWithKind
+                                                                              ($(getCsrIdx "mie") : Expr ty (Bit CsrIdxSz))) ;
       LetA meip                : Bool                    <- liftAction np_mem meipAct ;
       LetA mtip                : Bool                    <- liftAction np_mem mtipAct ;
       LetA isInterruptReg      : Bool                    <- liftAction np_rf (isInterruptPending meip mtip) ;
@@ -250,14 +255,18 @@ Section ExecuteStage.
       LetA divIn_isFull        : Bool                    <- liftAction np_mulDiv (mulDivIfc ty).(mulDiv_isFullDiv) ;
       LetA currExecEpoch       : Epoch                   <- liftAction np_execute (@readExecEpoch ty) ;
 
-      (* A later slot does nothing while an interrupt line is raised: it treats its hand-off head
-       * as empty, and the first slot of the next cycle handles the interrupt. Otherwise no
-       * interrupt is pending, whatever mstatus and mie hold. meip and mtip are read directly:
-       * execute never writes them. *)
+      (* A later slot does nothing while an interrupt is pending: it treats its hand-off head as
+       * empty, and the first slot of the next cycle takes the interrupt. It does not re-read
+       * mie or mip through the register file; it uses the hand-off's MIE and reads meip and
+       * mtip itself. Correctness does not rely on the rule schedule (other rules, such as the
+       * devices, may fire between slots and change meip and mtip): mie and mip.MSIP are
+       * written only by execute's non-sequential commits, and a hand-off exists only after a
+       * sequential commit that saw no interrupt pending, so MIE && MSIP is false when the
+       * hand-off is read, and an interrupt is pending exactly when MIE && (meip || mtip). *)
       Let  laterHead        : Option DecodeToAluEntry <- ##handoff`"head" ;
       Let  laterHeadOk      : Option DecodeToAluEntry <- STRUCT {
         "data"  ::= #laterHead`"data" ;
-        "valid" ::= And [ #laterHead`"valid" ; Not (Or [ #meip ; #mtip ]) ]
+        "valid" ::= And [ #laterHead`"valid" ; Not (And [ ##handoff`"mie" ; Or [ #meip ; #mtip ] ]) ]
       } ;
       Let  d2aHead          : Option DecodeToAluEntry <- ITE #firstSlot #headReg             #laterHeadOk ;
       Let  pcc              : FullECapWithTag         <- ITE #firstSlot #pccReg              (##handoff`"pcc") ;
@@ -266,6 +275,7 @@ Section ExecuteStage.
       Let  dataMem_isEmpty  : Bool                    <- And [ #firstSlot ; #dataMem_isEmptyReg ] ;
       Let  mem_noWriteRq    : Bool                    <- And [ #firstSlot ; #mem_noWriteRqReg ] ;
       Let  isInterrupt      : Bool                    <- And [ #firstSlot ; #isInterruptReg ] ;
+      Let  mie              : Bool                    <- ITE #firstSlot (getMie #mieReg) (##handoff`"mie") ;
 
       Let  d2aEntry       : DecodeToAluEntry <- ##d2aHead`"data" ;
       Let  pkg            : AluInInstGroup   <- ##d2aEntry`"aluIn" ;
@@ -302,7 +312,7 @@ Section ExecuteStage.
       Let  sDest           : TaggedUnion ScrCsrIdx <- ##scrCsr`"SpecialDest" ;
       Let  isCsr           : Bool               <- And [ #isScrCsr ; #sDest `? "Csr" ] ;
       Let  csrIdx          : Bit CsrIdxSz       <- #sDest `! "Csr" ;
-      Let  isVirtCsr       : Bool               <- And [ #isCsr ; csrIdxIsVirtual csrIdx ] ;
+      Let  isMipCsr       :  Bool               <- And [ #isCsr ; csrIdxMip csrIdx ] ;
 
       Let  dstVal          : FullECapWithTag    <- ##aluOut`"dstValue" ;
       Let  reqDst          : Bit RegIdxSzReal   <- ##aluOut`"dstIdx" ;
@@ -321,7 +331,7 @@ Section ExecuteStage.
           If #isInterrupt Then (
             If (And [ #dataMem_isEmpty ; #mem_noWriteRq ]) Then (
               Act (liftAction np_decode (decodeIfc ty).(decode_deq)) ;
-              LetA execOut         : ExecuteOut      <- liftAction np_rf (executeInterrupt pcc meip mtip) ;
+              LetA execOut         : ExecuteOut      <- liftAction np_rf (executeInterrupt pcc) ;
               Let  nextPcc         : FullECapWithTag <- ##execOut`"nextPcc" ;
               Act (liftAction np_rf (writeRegsList gprPathsWithKind ($0 : Expr ty (Bit RegIdxSzReal)) #nextPcc)) ;
 
@@ -345,14 +355,15 @@ Section ExecuteStage.
                 Act (liftAction np_rf (writeRegsList gprPathsWithKind ($0 : Expr ty (Bit RegIdxSzReal)) #nextPcc)) ;
 
                 (* Hand-off to the next slot of this cycle: the head after the dequeue above, the
-                 * PCC just written, and the checks that a sequential commit leaves unchanged.
+                 * PCC just written, and the checks and MIE that a sequential commit leaves unchanged.
                  * This is the only place the hand-off is written with data. *)
                 LetA nextHead    : Option DecodeToAluEntry <- liftAction np_decode (decodeIfc ty).(decode_first) ;
                 Let  nextHandoff : ExecHandoff             <- STRUCT {
                   "head"             ::= #nextHead ;
                   "pcc"              ::= #nextPcc ;
                   "redirPending"     ::= #redirPending ;
-                  "dataMemIn_isFull" ::= #dataMemIn_isFull
+                  "dataMemIn_isFull" ::= #dataMemIn_isFull ;
+                  "mie"              ::= #mie
                 } ;
                 Act (liftAction np_execute (@writeHandoff ty nextHandoff)) ;
 
@@ -377,7 +388,7 @@ Section ExecuteStage.
               Retv
             ) Else (
               If (And [ Or [ Not #isMemOrFence ; Not #dataMemIn_isFull ] ;
-                        Or [ Not #isVirtCsr ; And [ #dataMem_isEmpty ; #mem_noWriteRq ] ] ]) Then (
+                        Or [ Not #isMipCsr ; And [ #dataMem_isEmpty ; #mem_noWriteRq ] ] ]) Then (
                 Act (liftAction np_decode (decodeIfc ty).(decode_deq)) ;
                 LetA execOut         : ExecuteOut      <- liftAction np_rf (executeNonSequential pcc meip mtip aluOut) ;
                 Let  nextPcc         : FullECapWithTag <- ##execOut`"nextPcc" ;

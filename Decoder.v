@@ -112,7 +112,8 @@ Section DecodeUncompressed.
     LetE isCsrImm: Bool <- And [ #isCsr; FromBit Bool (#funct3`[2:2]) ] ;
 
     LetE isSysZero: Bool <- And [ #isSystem; isZero #funct3 ] ;
-    LetE isMret   : Bool <- And [ #isSysZero; Eq #csrAddr $0x302 ] ;
+    (* mret (0x302) or MiRet (interrupt return, the sret encoding 0x102); ControlFlow tells them apart *)
+    LetE isMret   : Bool <- And [ #isSysZero; Or [ Eq #csrAddr $0x302; Eq #csrAddr $0x102 ] ] ;
     LetE isECall  : Bool <- And [ #isSysZero; Or [ isZero #csrAddr; Eq #csrAddr $0x105 ] ] ;
     LetE isEBreak : Bool <- And [ #isSysZero; Eq #csrAddr $1 ] ;
 
@@ -174,9 +175,8 @@ Section DecodeUncompressed.
       #isCGetTop; #isCSetHigh; #isCClearTag; #isCMove; #isMret; #isECall; #isEBreak; #isFence
     ] ;
 
-    LetE csrWriteVirtual   : Bool <- And [ #isCsr; #isCsrWrite; csrIsVirtualDecoder csrAddr ] ;
     LetE scrWriteReadOnly  : Bool <- And [ #isScrWrite; scrIsReadOnlyDecoder rs2 ] ;
-    LetE readOnlyViolation : Bool <- Or [ #csrWriteVirtual; #scrWriteReadOnly ] ;
+    LetE readOnlyViolation : Bool <- #scrWriteReadOnly ;
 
     LetE isIllegalInst : Bool <- Or [ Not #isValidInst; #readOnlyViolation ] ;
     LetE asrViolation  : Bool <- Or [ And [ #isCsr; Not #csrPermitted ];

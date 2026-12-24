@@ -55,7 +55,7 @@ Lemma nonDeferred_of_interrupt :
   forall pcAddrInit (env : Env (rfTree pcAddrInit)) pcc pcc' meip meip' mtip mtip' aluOut rf rf' out,
     pcc = pcc' -> meip = meip' -> mtip = mtip' ->
     evalIsInterruptPending pcAddrInit meip mtip rf = true ->
-    SemAction env (@executeInterrupt pcAddrInit type pcc meip mtip) rf rf' out ->
+    SemAction env (@executeInterrupt pcAddrInit type pcc) rf rf' out ->
     SemAction env (@executeNonDeferred pcAddrInit type pcc' meip' mtip' aluOut) rf rf' out.
 Proof.
   intros pcAddrInit env pcc pcc' meip meip' mtip mtip' aluOut rf rf' out <- <- <- Hint Hex.
@@ -86,11 +86,11 @@ Proof.
   intros s r [-> ->]; cbv zeta; split; reflexivity.
 Qed.
 
-(* A sequential op is not a virtual CSR read (the AluOp tag is Sequential, not NonSequential) *)
+(* A sequential op is not a mip read (the AluOp tag is Sequential, not NonSequential) *)
 Lemma seq_notVirt :
-  forall aluOut : type AluOutUnion, aluIsSeq aluOut = true -> isVirtualCsrAluOut aluOut = false.
+  forall aluOut : type AluOutUnion, aluIsSeq aluOut = true -> isMipCsrAluOut aluOut = false.
 Proof.
-  intros aluOut Hseq; unfold aluIsSeq, isVirtualCsrAluOut in *; cbv zeta in *.
+  intros aluOut Hseq; unfold aluIsSeq, isMipCsrAluOut in *; cbv zeta in *.
   set (aluOp := evalExpr (##aluOut`"Op")) in *.
   assert (Hns : evalExpr ((Var type AluOpUnion aluOp) `? "NonSequential") = false).
   { cbn [evalExpr] in Hseq |- *. apply Zmod.eqb_eq in Hseq. rewrite Hseq. reflexivity. }
@@ -577,7 +577,7 @@ Proof.
   destruct ((execDataMem execOut).(Snd).(Fst)); [reflexivity | rewrite Hmd; reflexivity].
 Qed.
 
-(* The non-sequential stall guard: a dataMem op needs room, a virtual CSR read a quiet dataMem *)
+(* The non-sequential stall guard: a dataMem op needs room, a mip read a quiet dataMem *)
 Lemma nonSeqGuard_dm : forall im df iv de nw, nonSeqGuardV im df iv de nw = true -> im = true -> df = false.
 Proof. intros [] [] [] [] []; cbn; intros H E; first [reflexivity | discriminate H | discriminate E]. Qed.
 
@@ -685,12 +685,12 @@ Proof.
   destruct (evalExpr p); [exact (Ht eq_refl) | exact (Hf eq_refl)].
 Qed.
 
-Lemma allReturns_handleTrap_nf :
+Lemma allReturns_executeException_nf :
   forall pcAddrInit (pcc : type FullECapWithTag) (mc mt : type (Bit Xlen)) (Q : type ExecuteOut -> Prop),
     (forall r, optValid (execDataMem r) = false -> execIsFenceIRq r = false -> Q r) ->
-    allReturns (@handleTrap pcAddrInit type pcc mc mt) Q.
+    allReturns (@executeException pcAddrInit type pcc mc mt) Q.
 Proof.
-  intros pcAddrInit pcc mc mt Q HQ; unfold handleTrap;
+  intros pcAddrInit pcc mc mt Q HQ; unfold executeException;
     repeat (lazymatch goal with
             | |- allReturns (LetAction _ _ _) _ => simple apply allReturns_step_let; intro
             | |- allReturns (LetExp _ _ _) _ => simple apply allReturns_step_letexp
@@ -720,7 +720,7 @@ Proof.
   do 6 (simple apply allReturns_step_letexp).
   apply allReturns_IfElse_Ret_cond; intros Hexc.
   - do 3 (simple apply allReturns_step_letexp).
-    apply allReturns_handleTrap_nf; intros r Hdm Hfi.
+    apply allReturns_executeException_nf; intros r Hdm Hfi.
     split; [intros H; rewrite Hdm in H; discriminate H | rewrite Hfi, Hdm; reflexivity].
   - simple apply allReturns_step_let; intros _.
     simple apply allReturns_step_letexp.
@@ -851,7 +851,7 @@ Proof.
   apply allReturns_IfElse_Ret_cond; intros Hexc.
   - (* an exception redirects *)
     do 3 (simple apply allReturns_step_letexp).
-    apply allReturns_handleTrap_nf; intros r _ _ Hr; exfalso.
+    apply allReturns_executeException_nf; intros r _ _ Hr; exfalso.
     destruct (noRedirect_facts a r predPc Hr) as [Hx _].
     rewrite (exc_of_tags a Hns Hexc) in Hx; discriminate Hx.
   - simple apply allReturns_step_let; intros _.
@@ -879,13 +879,15 @@ Proof.
            apply allReturns_IfElse_Ret_cond; intros Hcj.
            ++ repeat step_allReturns; intros Hr; destruct (noRedirect_facts a _ predPc Hr) as [_ [Hcc _]].
               destruct (proj2 (Hok (Hcc eq_refl)) Hao) as [_ [Ht He]]; split; [exact Ht | exact He].
-           ++ simple apply allReturns_step_let; intros mePcc.
+           ++ simple apply allReturns_step_letexp.
+              simple apply allReturns_step_let; intros mePcc.
+              simple apply allReturns_step_let; intros miPcc.
               repeat step_allReturns; intros Hr; destruct (noRedirect_facts a _ predPc Hr) as [_ [Hcc _]].
-              exfalso; exact (mret_contra pcc (nsCf a) mePcc Hok0 Hao Hcj (Hcc eq_refl)).
+              exfalso; exact (mret_contra pcc (nsCf a) _ Hok0 Hao Hcj (Hcc eq_refl)).
 Qed.
 
-(* Virtual CSR tests. Comparing the stage's `And` shape with an `andb` shape by conversion is
- * exponential in the depth (12 s at 6 levels), so `virtCsr_eq` first rewrites `And` into `andb`
+(* mip CSR tests. Comparing the stage's `And` shape with an `andb` shape by conversion is
+ * exponential in the depth (12 s at 6 levels), so `mipCsr_eq` first rewrites `And` into `andb`
  * with `evalExpr_And2` (proven over variables) and then compares equal shapes. *)
 Lemma evalExpr_And2 :
   forall (x : bool) (y : Expr type Bool), evalExpr (And [Var type Bool x; y]) = andb x (evalExpr y).
@@ -900,17 +902,17 @@ Definition vcScr (a : type AluOutUnion) : type ScrCsrPayload :=
 Definition vcDest (a : type AluOutUnion) : type (TaggedUnion ScrCsrIdx) :=
   let s : type ScrCsrPayload := vcScr a in evalExpr (##s`"SpecialDest").
 
-(* The stage's virtual CSR test is the relation's `isVirtualCsrAluOut` *)
-Lemma virtCsr_eq : forall a : type AluOutUnion, aluIsVirtCsr a = isVirtualCsrAluOut a.
+(* The stage's mip test is the relation's `isMipCsrAluOut` *)
+Lemma mipCsr_eq : forall a : type AluOutUnion, aluIsMipCsr a = isMipCsrAluOut a.
 Proof.
-  intros a; unfold aluIsVirtCsr, isVirtualCsrAluOut; cbv beta zeta.
+  intros a; unfold aluIsMipCsr, isMipCsrAluOut; cbv beta zeta.
   rewrite !evalExpr_And2; reflexivity.
 Qed.
 
-(* A dataMem op is not a virtual CSR read (the NoException tags DataMem and CfScrCsr exclude each
+(* A dataMem op is not a mip read (the NoException tags DataMem and CfScrCsr exclude each
  * other) *)
 Lemma memOrFence_virt_excl :
-  forall a : type AluOutUnion, aluIsMemOrFence a = true -> aluIsVirtCsr a = false.
+  forall a : type AluOutUnion, aluIsMemOrFence a = true -> aluIsMipCsr a = false.
 Proof.
   intros a H.
   pose (ns := evalExpr ((Var type AluOpUnion (evalExpr (##a`"Op"))) `? "NonSequential")).
@@ -919,12 +921,12 @@ Proof.
   pose (cs := evalExpr ((Var type NoExceptionUnion (nsNoExc a)) `? "CfScrCsr")).
   pose (sc := evalExpr ((Var type CfScrCsrUnion (nsCfScrCsr a)) `? "ScrCsr")).
   pose (csr := evalExpr ((Var type (TaggedUnion ScrCsrIdx) (vcDest a)) `? "Csr")).
-  pose (v := evalExpr (@csrIdxIsVirtual type (evalExpr ((Var type (TaggedUnion ScrCsrIdx) (vcDest a)) `! "Csr")))).
+  pose (v := evalExpr (@csrIdxMip type (evalExpr ((Var type (TaggedUnion ScrCsrIdx) (vcDest a)) `! "Csr")))).
   assert (E : aluIsMemOrFence a = andb (andb true (andb (andb true ns) ne)) dm) by reflexivity.
   assert (Hdm : dm = true) by (rewrite E in H; apply andb_true_iff in H as [_ H]; exact H).
   assert (Hcs : cs = false) by (apply bits1_eqb_0_true_1_false; exact Hdm).
-  assert (E2 : isVirtualCsrAluOut a = andb (andb (andb (andb (andb ns ne) cs) sc) csr) v) by reflexivity.
-  rewrite virtCsr_eq, E2, Hcs, andb_false_r; reflexivity.
+  assert (E2 : isMipCsrAluOut a = andb (andb (andb (andb (andb ns ne) cs) sc) csr) v) by reflexivity.
+  rewrite mipCsr_eq, E2, Hcs, andb_false_r; reflexivity.
 Qed.
 
 (* ALU fact A1, ALU part: with no exception and a valid dataMem output, the op is the DataMem op
@@ -1184,7 +1186,7 @@ Proof.
   intros isMret isCond addrIn inBounds cjalrTag cjalrEcap cjalrIntStatus pccTag pccEcap instv.
   assert (Eop : let cf : type CfPayload := (evalLetExpr (@ControlFlow type isMret false true false isCond addrIn
                     inBounds cjalrTag cjalrEcap cjalrIntStatus pccTag pccEcap instv)).(Fst) in
-                evalExpr (##cf`"CfOp") = evalExpr (UNION (CfOpType, "ControlFlowAddrECap" ::= Var type ControlFlowAddrECap (evalExpr (STRUCT { "interruptStatus" ::= Var type (Option Bool) cjalrIntStatus ; "op" ::= ITE (Var type Bool true) (UNION (ControlFlowAddrECapOpType, "Cjalr" ::= Var type CjalrOp (evalExpr (STRUCT { "isCall" ::= Eq (@getCd type instv) $Cra ; "isReturn" ::= And [ isZero (@getCd type instv) ; Eq (@getCs1 type instv) $Cra ] })))) (UNION (ControlFlowAddrECapOpType, "Mret" ::= Const type (Bit 0) Zmod.zero)) }))))) by reflexivity.
+                evalExpr (##cf`"CfOp") = evalExpr (UNION (CfOpType, "ControlFlowAddrECap" ::= Var type ControlFlowAddrECap (evalExpr (STRUCT { "interruptStatus" ::= Var type (Option Bool) cjalrIntStatus ; "op" ::= ITE (Var type Bool true) (UNION (ControlFlowAddrECapOpType, "Cjalr" ::= Var type CjalrOp (evalExpr (STRUCT { "isCall" ::= Eq (@getCd type instv) $Cra ; "isReturn" ::= And [ isZero (@getCd type instv) ; Eq (@getCs1 type instv) $Cra ] })))) (UNION (ControlFlowAddrECapOpType, "Mret" ::= Eq (#instv`[31:20]) $0x102)) }))))) by reflexivity.
   cbv zeta in Eop |- *; rewrite Eop; readback; reflexivity.
 Qed.
 
@@ -1514,28 +1516,37 @@ Section ExecMain.
   Local Abbreviation stWbA := (IMPL stWb).
   Local Abbreviation stFirstA := (IMPL stFirst).
   Local Abbreviation HandA := (IMPL HandInv).
+  Local Abbreviation stMieEA := (IMPL stMieE).
 
-  (* The values the step uses agree with the state: the head, the PCC, the redirect and the
-   * interrupt; the dataMem checks in the safe direction *)
+  (* The values the step uses agree with the state: the head, the PCC, the redirect, the
+   * interrupt and mie; the dataMem checks in the safe direction *)
   Definition EB (s1 : IState) : Prop :=
     stHeadEA s1 = stHeadA s1 /\ stPccEA s1 = iPccA s1 /\ stRedirEA s1 = stRedirA s1 /\ stIntEA s1 = stIntA s1 /\
     (stDmFullA s1 = true -> stDmFullEA s1 = true) /\
     (stDmEmptyEA s1 = true -> stDmEmptyA s1 = true) /\
-    (andb (stDmEmptyEA s1) (stNoWrEA s1) = true -> andb (stDmEmptyA s1) (stNoWrA s1) = true).
+    (andb (stDmEmptyEA s1) (stNoWrEA s1) = true -> andb (stDmEmptyA s1) (stNoWrA s1) = true) /\
+    stMieEA s1 = rfMie pcAddrInit (iRfA s1).
 
   Lemma EB_first : forall s1, stFirstA s1 = true -> EB s1.
   Proof.
     intros s1 H; destruct (IMPL stE_first clint plic s1 H) as [E1 [E2 [E3 [E4 [E5 [E6 E7]]]]]].
     unfold EB; rewrite E1, E2, E3, E4, E5, E6, E7.
     split; [reflexivity |]; split; [reflexivity |]; split; [reflexivity |]; split; [reflexivity |].
-    split; [intros h; exact h |]; split; intros h; exact h.
+    split; [intros h; exact h |]; split; [intros h; exact h |]; split; [intros h; exact h |].
+    unfold stMieE; rewrite H; reflexivity.
   Qed.
 
-  (* no interrupt line up: no interrupt pending *)
-  Lemma stInt_quiet : forall s1, stMeipA s1 = false -> stMtipA s1 = false -> stIntA s1 = false.
+  (* In a later slot: with the hand-off's MIE right and MIE && MSIP false, the slot's check
+   * MIE && (meip || mtip) is the whole interrupt condition *)
+  Lemma stInt_later :
+    forall s1, hoMie (IMPL stHand s1) = rfMie pcAddrInit (iRfA s1) ->
+      andb (rfMie pcAddrInit (iRfA s1)) (rfMsip pcAddrInit (iRfA s1)) = false ->
+      andb (hoMie (IMPL stHand s1)) (orb (stMeipA s1) (stMtipA s1)) = false ->
+      stIntA s1 = false.
   Proof.
-    intros s1 Hme Hmt; rewrite (stInt_eq s1), Hme, Hmt; unfold evalIsInterruptPending; cbv zeta.
-    cbn [andb orb]; apply andb_false_r.
+    intros s1 E1 E2 E3; rewrite stInt_eq, evalIsInterruptPending_split; rewrite E1 in E3.
+    destruct (rfMie pcAddrInit (iRfA s1)), (rfMsip pcAddrInit (iRfA s1)), (stMeipA s1), (stMtipA s1);
+      first [reflexivity | discriminate E2 | discriminate E3].
   Qed.
 
   (* A later slot with a head: the hand-off invariant and the interrupt block *)
@@ -1544,21 +1555,23 @@ Section ExecMain.
   Proof.
     intros s1 Hh Hcp Hv.
     destruct (stFirstA s1) eqn:Hf; [exact (EB_first s1 Hf) |].
-    destruct (Hh Hcp Hf) as [I1 [I2 [I3 [I4 I5]]]]; cbv zeta in I1, I2, I3, I5.
+    destruct (Hh Hcp Hf) as [I1 [I2 [I3 [I4 [I5 [I6 I7]]]]]]; cbv zeta in I1, I2, I3, I5, I6, I7.
     assert (EH : stHeadEA s1 = IMPL stLaterHead clint plic s1) by (unfold stHeadE; rewrite Hf; reflexivity).
     rewrite EH in Hv.
-    destruct (IMPL stLaterHead_valid clint plic s1 Hv) as [Hhv [Hme Hmt]].
+    destruct (IMPL stLaterHead_valid clint plic s1 Hv) as [Hhv Hblk].
+    pose proof (stInt_later s1 I6 I7 Hblk) as Hint.
     assert (EL : IMPL stLaterHead clint plic s1 = hoHead (IMPL stHand s1)).
-    { unfold stLaterHead; rewrite Hme, Hmt.
+    { unfold stLaterHead; rewrite Hblk.
       revert Hhv; destruct (hoHead (IMPL stHand s1)) as [d [v []]]; cbn [Fst Snd]; intros ->; reflexivity. }
     unfold EB.
     split; [rewrite EH, EL; exact (I1 Hhv) |].
     split; [unfold stPccE; rewrite Hf; exact I2 |].
     split; [unfold stRedirE; rewrite Hf; exact (eq_trans I3 (eq_sym I4)) |].
-    split; [unfold stIntE; rewrite Hf; symmetry; exact (stInt_quiet s1 Hme Hmt) |].
+    split; [unfold stIntE; rewrite Hf; symmetry; exact Hint |].
     split; [unfold stDmFullE; rewrite Hf; exact I5 |].
     split; [unfold stDmEmptyE; rewrite Hf; intros C; discriminate C |].
-    unfold stDmEmptyE, stNoWrE; rewrite Hf; intros C; discriminate C.
+    split; [unfold stDmEmptyE, stNoWrE; rewrite Hf; intros C; discriminate C |].
+    unfold stMieE; rewrite Hf; exact I6.
   Qed.
 
   Lemma EB_J : forall s1, EB s1 -> stJEA s1 = stJA s1.
@@ -1616,7 +1629,7 @@ Section ExecMain.
       (stHeadA s1).(Snd).(Fst) = true -> daLiveA s1 (stHeadA s1).(Fst) = true -> stIntA s1 = true ->
       andb (stDmEmptyEA s1) (stNoWrEA s1) = true ->
       exists rfMid execOut,
-        SemAction defaultEnv (@executeInterrupt pcAddrInit type (iPccA s1) (stMeipA s1) (stMtipA s1))
+        SemAction defaultEnv (@executeInterrupt pcAddrInit type (iPccA s1))
           (iRfA s1) rfMid execOut /\
         iRfA s1' = writePcc pcAddrInit (defNextPcc execOut) rfMid /\
         iWbA s1' = stWbA s1 /\
@@ -1677,7 +1690,7 @@ Section ExecMain.
       ex_canProceed (iExecA s1) = true -> stRedirA s1 = false ->
       (stHeadA s1).(Snd).(Fst) = true -> daLiveA s1 (stHeadA s1).(Fst) = true -> stIntA s1 = false ->
       a = stAluOutA s1 -> aluIsSeq a = false ->
-      nonSeqGuardV (aluIsMemOrFence a) (stDmFullEA s1) (aluIsVirtCsr a) (stDmEmptyEA s1) (stNoWrEA s1) = true ->
+      nonSeqGuardV (aluIsMemOrFence a) (stDmFullEA s1) (aluIsMipCsr a) (stDmEmptyEA s1) (stNoWrEA s1) = true ->
       exists rfMid execOut,
         SemAction defaultEnv (@executeNonSequential pcAddrInit type (iPccA s1) (stMeipA s1) (stMtipA s1) a)
           (iRfA s1) rfMid execOut /\
@@ -1709,7 +1722,8 @@ Section ExecMain.
 
   (* The hand-off a sequential commit leaves agrees with the state after it *)
   Lemma seq_hand :
-    forall (s1 s1' : IState) rfMid, EB s1 -> stRedirEA s1 = false ->
+    forall (s1 s1' : IState) rfMid pcc a mdOpt, EB s1 -> stRedirEA s1 = false -> stIntEA s1 = false ->
+      SemAction defaultEnv (@executeSequential pcAddrInit type pcc a) (iRfA s1) rfMid mdOpt ->
       iRfA s1' = writePcc pcAddrInit (IMPL stNextPccE clint plic s1) rfMid ->
       iMemA s1' = iMemA s1 -> D2AF s1' = fifoDeqState (D2AF s1) -> iDmA s1' = iDmA s1 ->
       ex_redirect (iExecA s1') = ex_redirect (iExecA s1) ->
@@ -1717,15 +1731,25 @@ Section ExecMain.
       ex_handoff (iExecA s1') = IMPL stHandOut clint plic s1 ->
       HandA s1'.
   Proof.
-    intros s1 s1' rfMid HB Hrd Erf Emem Ed2a Edm Erd Ecp Efs Eho _ _; cbv zeta; rewrite Eho.
-    destruct HB as [_ [_ [ER [_ [EF [EE EQ]]]]]].
-    unfold stHandOut, hoHead, hoPcc, hoRedir, hoDmFull; cbn [Fst Snd].
+    intros s1 s1' rfMid pcc a mdOpt HB Hrd HintE Hex Erf Emem Ed2a Edm Erd Ecp Efs Eho _ _; cbv zeta; rewrite Eho.
+    destruct HB as [_ [_ [ER [EI [EF [EE [EQ EM]]]]]]].
+    (* MIE and MSIP are unchanged by the commit, and MIE && MSIP was false *)
+    assert (Eb : rfIntBits pcAddrInit (iRfA s1') = rfIntBits pcAddrInit (iRfA s1))
+      by (rewrite Erf, rfIntBits_writePcc; exact (rfIntBits_executeSequential pcAddrInit _ _ _ _ _ _ Hex)).
+    pose proof (rfIntBits_mie pcAddrInit _ _ Eb) as Em; pose proof (rfIntBits_msip pcAddrInit _ _ Eb) as Es.
+    assert (Hms : andb (rfMie pcAddrInit (iRfA s1)) (rfMsip pcAddrInit (iRfA s1)) = false).
+    { rewrite EI in HintE; rewrite stInt_eq, evalIsInterruptPending_split in HintE.
+      destruct (rfMie pcAddrInit (iRfA s1)), (rfMsip pcAddrInit (iRfA s1)); cbn in HintE |- *;
+        first [reflexivity | rewrite orb_true_r in HintE; discriminate HintE]. }
+    unfold stHandOut, hoHead, hoPcc, hoRedir, hoDmFull, hoMie; cbn [Fst Snd].
     split; [intros _; unfold hdHead; change (decode_toAluFifo decodeCapacity (iDecodeA s1')) with (D2AF s1');
             rewrite Ed2a; reflexivity |].
     split; [unfold iPcc; rewrite Erf, readPcc_writePcc; reflexivity |].
     split; [exact Hrd |].
     split; [unfold iRedirValid, ex_redirValid; rewrite Erd; change (stRedirA s1 = false); rewrite <- ER; exact Hrd |].
-    intros Hf; apply EF; unfold hdDmFull in Hf; rewrite Edm in Hf; exact Hf.
+    split; [intros Hf; apply EF; unfold hdDmFull in Hf; rewrite Edm in Hf; exact Hf |].
+    split; [rewrite Em; exact EM |].
+    rewrite Em, Es; exact Hms.
   Qed.
 
   (* --- 2. No Spec Step --- *)
@@ -1819,7 +1843,7 @@ Section ExecMain.
       exists g' s2', SemActions envS specActs s2 s2' /\ RELG g' (effSA s1r) s2'.
   Proof.
     intros g s1 s1r s2 HB Hg Hsem Hrd Hcp Hv Hlive Hint HqE.
-    pose proof (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 HB))))) HqE) as Hq.
+    pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 HB)))))) HqE) as Hq.
     destruct (impl_interruptR s1 s1r HB Hsem Hcp Hrd Hv Hlive Hint HqE)
       as [rfMid [execOut [Hex [Erf [Ewb [Emem [Efe0 [Ed2a' [Edm [Emd [Eep0 [Efip Erd]]]]]]]]]]]].
     (* the redirect is pending: the relation sees it applied *)
@@ -1844,7 +1868,7 @@ Section ExecMain.
     set (s1' := applyPA s1r) in *; clearbody s1'.
     assert (Hpc : pcAligned (iPccA s1').(Snd).(Snd).(Fst)).
     { unfold iPcc; rewrite Erf, readPcc_writePcc.
-      exact (executeInterrupt_nextPcc_even pcAddrInit _ _ _ _ _ _ Hex). }
+      exact (executeInterrupt_nextPcc_even pcAddrInit _ _ _ _ Hex). }
     pose proof (wf_d2a g s1 s2 Hg) as Hwf.
     pose proof (head_of_valid s1 Hwf Hv) as Ed2a.
     destruct (d2a_of_deq s1 s1' Hwf Ed2a') as [Ed2a2 Hwf'].
@@ -1861,7 +1885,7 @@ Section ExecMain.
                   a (iRfA s1) rfMid execOut
                   (stPcc_eq s1) (stMeip_eq s1) (stMtip_eq s1)
                   (eq_trans (eq_sym (stInt_eq s1)) Hint) Hex) as Hnd.
-    destruct (executeInterrupt_fields pcAddrInit _ _ _ _ _ _ Hex) as [Hmd Hdm].
+    destruct (executeInterrupt_fields pcAddrInit _ _ _ _ Hex) as [Hmd Hdm].
     apply (IMPL step_lockstep_commit clintS clint plicS plic initLine fwcs Hdisj HclintIdx HplicIdx
              g s1 s1' s2 (stJA s1) (tl (iD2aA s1)) a rfMid execOut
              Hg Ed2a Hlive' Hbuf Hlrq Hnw Ha Hnd Hdm Hmd).
@@ -1921,7 +1945,7 @@ Section ExecMain.
   Lemma append_ginst :
     forall (s1 s1' : IState) (fo0 : type FetchOut) (a : type AluOutUnion) (rfM : RfSt) (x : type ExecuteOut),
       a = evalAluOut (iPccA s1) (evalRegRead pcAddrInit (evalDecode fo0) (iFlushA s1)) ->
-      isVirtualCsrAluOut a = false ->
+      isMipCsrAluOut a = false ->
       evalIsInterruptPending pcAddrInit (plicMeipOf (iPlicA s1)) (clintSampled (iClintA s1)) (iRfA s1) = false ->
       SemAction defaultEnv
         (@executeNonDeferred pcAddrInit type (iPccA s1) (plicMeipOf (iPlicA s1)) (clintSampled (iClintA s1)) a)
@@ -2376,7 +2400,7 @@ Section ExecMain.
     - rewrite (Hst eq_refl); cbn [filter]; rewrite Zmod.eqb_refl; cbn [negb]; apply Permutation_refl.
   Qed.
 
-  (* Non-sequential, no virtual CSR read: ghost append. ALU facts A1 and A2 are premises until
+  (* Non-sequential, no mip read: ghost append. ALU facts A1 and A2 are premises until
    * proven (guide: plan b). *)
   Lemma exec_nonSeq_append :
     forall g (s1 s1r : IState) (s2 : SState) (a : type AluOutUnion),
@@ -2384,8 +2408,8 @@ Section ExecMain.
       ex_canProceed (iExecA s1) = true -> (stHeadA s1).(Snd).(Fst) = true ->
       daLiveA s1 (stHeadA s1).(Fst) = true -> stIntA s1 = false ->
       a = stAluOutA s1 -> aluIsSeq a = false ->
-      nonSeqGuardV (aluIsMemOrFence a) (stDmFullEA s1) (aluIsVirtCsr a) (stDmEmptyEA s1) (stNoWrEA s1) = true ->
-      isVirtualCsrAluOut a = false ->
+      nonSeqGuardV (aluIsMemOrFence a) (stDmFullEA s1) (aluIsMipCsr a) (stDmEmptyEA s1) (stNoWrEA s1) = true ->
+      isMipCsrAluOut a = false ->
       (aluIsMemOrFence a = true -> opIsLoad (nsDm a) = false -> aluDstIdx a = Zmod.zero) ->
       (aluIsExc a = false -> nsIsCf a = true -> CfOK (iPccA s1) (nsCf a)) ->
       exists g' s2', SemActions envS specActs s2 s2' /\ RELG g' (effSA s1r) s2'.
@@ -2550,15 +2574,15 @@ Section ExecMain.
         | exact Ecp | exact Hpc | intros y Hy; rewrite Ed2a2 in Hy; rewrite Ed2a; right; exact Hy].
   Qed.
 
-  (* Non-sequential virtual CSR read: lockstep (dataMem is empty, so the spec catches up first) *)
+  (* Non-sequential mip read: lockstep (dataMem is empty, so the spec catches up first) *)
   Lemma exec_nonSeq_virt :
     forall g (s1 s1r : IState) (s2 : SState) (a : type AluOutUnion),
       EB s1 -> RELG g s1 s2 -> SemAction envI STAGE s1 s1r Zmod.zero -> stRedirA s1 = false ->
       ex_canProceed (iExecA s1) = true -> (stHeadA s1).(Snd).(Fst) = true ->
       daLiveA s1 (stHeadA s1).(Fst) = true -> stIntA s1 = false ->
       a = stAluOutA s1 -> aluIsSeq a = false ->
-      nonSeqGuardV (aluIsMemOrFence a) (stDmFullEA s1) (aluIsVirtCsr a) (stDmEmptyEA s1) (stNoWrEA s1) = true ->
-      aluIsVirtCsr a = true ->
+      nonSeqGuardV (aluIsMemOrFence a) (stDmFullEA s1) (aluIsMipCsr a) (stDmEmptyEA s1) (stNoWrEA s1) = true ->
+      aluIsMipCsr a = true ->
       (aluIsExc a = false -> nsIsCf a = true -> CfOK (iPccA s1) (nsCf a)) ->
       exists g' s2', SemActions envS specActs s2 s2' /\ RELG g' (effSA s1r) s2'.
   Proof.
@@ -2595,7 +2619,7 @@ Section ExecMain.
     pose proof (head_of_valid s1 Hwf Hv) as Ed2a.
     destruct (d2a_of_deq s1 s1' Hwf Ed2a') as [Ed2a2 Hwf'].
     assert (Hlive' : daLiveA s1 (stJA s1) = true) by exact Hlive.
-    destruct (dm_quiet g s1 s2 Hg (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 HB))))) (nonSeqGuard_virt _ _ _ _ _ Hgd Hvc)))
+    destruct (dm_quiet g s1 s2 Hg (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 HB)))))) (nonSeqGuard_virt _ _ _ _ _ Hgd Hvc)))
       as [Hbuf [Hlrq Hnw]].
     pose proof Hg as Hg0; destruct Hg0 as [_ Hm _ _ _ _ _ _ Hf Hs _ _ _].
     destruct (IMPL live_head_fence_facts clintS clint plicS plic fwcs g s1 s2 (stJA s1) (tl (iD2aA s1)) Hf Hm Ed2a Hlive')
@@ -2760,15 +2784,15 @@ Section ExecMain.
         * exact (exec_stutter g s1 s1' s2 Hg
                    (proj1 (IMPL impl_seqStall clint plic envI s1 s1' _ Hsem Hcp HrdE HvE HliveE HintE (eq_sym EA) Hseq Hgd))
                    Hrd).
-      + destruct (nonSeqGuardV (aluIsMemOrFence (stAluOutA s1)) (stDmFullEA s1) (aluIsVirtCsr (stAluOutA s1))
+      + destruct (nonSeqGuardV (aluIsMemOrFence (stAluOutA s1)) (stDmFullEA s1) (aluIsMipCsr (stAluOutA s1))
                     (stDmEmptyEA s1) (stNoWrEA s1)) eqn:Hgd.
-        * assert (Hdec : aluIsVirtCsr (stAluOutA s1) = true \/ aluIsVirtCsr (stAluOutA s1) = false)
-            by (destruct (aluIsVirtCsr (stAluOutA s1)); [left | right]; reflexivity).
+        * assert (Hdec : aluIsMipCsr (stAluOutA s1) = true \/ aluIsMipCsr (stAluOutA s1) = false)
+            by (destruct (aluIsMipCsr (stAluOutA s1)); [left | right]; reflexivity).
           destruct Hdec as [Hvc | Hvc].
           -- exact (exec_nonSeq_virt g s1 s1' s2 _ HB Hg Hsem Hrd Hcp Hv Hlive Hint eq_refl Hseq Hgd Hvc
                       (HA2 ltac:(first [exact Hseq | reflexivity]))).
           -- exact (exec_nonSeq_append g s1 s1' s2 _ HB Hg Hsem Hrd Hcp Hv Hlive Hint eq_refl Hseq Hgd
-                      (eq_trans (eq_sym (virtCsr_eq _)) Hvc) HA1 (HA2 ltac:(first [exact Hseq | reflexivity]))).
+                      (eq_trans (eq_sym (mipCsr_eq _)) Hvc) HA1 (HA2 ltac:(first [exact Hseq | reflexivity]))).
         * exact (exec_stutter g s1 s1' s2 Hg
                    (proj1 (IMPL impl_nonSeqStall clint plic envI s1 s1' _ Hsem Hcp HrdE HvE HliveE HintE (eq_sym EA)
                              Hseq Hgd)) Hrd).
@@ -2955,7 +2979,7 @@ Section ExecMain.
             as [rfMid [mdOpt [Hex [Erf [Emem [Efe [Ed2a' [Edm [Eep [Efip [Erd Hmd]]]]]]]]]]].
           apply (inv_np_frame s1 s1' Hrd Hi Erd Efe); [| exact Efip].
           unfold iPcc; rewrite Erf, readPcc_writePcc; reflexivity.
-        * destruct (nonSeqGuardV (aluIsMemOrFence (stAluOutA s1)) (stDmFullEA s1) (aluIsVirtCsr (stAluOutA s1))
+        * destruct (nonSeqGuardV (aluIsMemOrFence (stAluOutA s1)) (stDmFullEA s1) (aluIsMipCsr (stAluOutA s1))
                       (stDmEmptyEA s1) (stNoWrEA s1)) eqn:Hgd.
           2: { exact (inv_stutter s1 s1' Hi
                         (proj1 (IMPL impl_nonSeqStall clint plic envI s1 s1' _ Hsem Hcp HrdE HvE HliveE HintE (eq_sym EA)
@@ -3024,11 +3048,11 @@ Section ExecMain.
     - destruct (aluIsSeq (stAluOutEA s1)) eqn:Hseq.
       + destruct (seqGuardV (aluIsMul (stAluOutEA s1)) (aluIsDiv (stAluOutEA s1)) (stMulFullA s1) (stDivFullA s1)) eqn:Hgd.
         * destruct (IMPL impl_seq clint plic envI s1 s1' _ Hsem Hcp HrdE HvE HliveE HintE eq_refl Hseq Hgd)
-            as [rfMid [mdOpt [_ [Erf [Emem [_ [Ed2a' [Edm [_ [_ [Erd [Ecp' [Efs' [Eho' _]]]]]]]]]]]]]].
-          exact (seq_hand s1 s1' rfMid HB HrdE Erf Emem Ed2a' Edm Erd Ecp' Efs' Eho').
+            as [rfMid [mdOpt [Hex [Erf [Emem [_ [Ed2a' [Edm [_ [_ [Erd [Ecp' [Efs' [Eho' _]]]]]]]]]]]]]].
+          exact (seq_hand s1 s1' rfMid _ _ mdOpt HB HrdE HintE Hex Erf Emem Ed2a' Edm Erd Ecp' Efs' Eho').
         * exact (IMPL HandInv_noCp s1'
                    (proj2 (IMPL impl_seqStall clint plic envI s1 s1' _ Hsem Hcp HrdE HvE HliveE HintE eq_refl Hseq Hgd))).
-      + destruct (nonSeqGuardV (aluIsMemOrFence (stAluOutEA s1)) (stDmFullEA s1) (aluIsVirtCsr (stAluOutEA s1))
+      + destruct (nonSeqGuardV (aluIsMemOrFence (stAluOutEA s1)) (stDmFullEA s1) (aluIsMipCsr (stAluOutEA s1))
                     (stDmEmptyEA s1) (stNoWrEA s1)) eqn:Hgd.
         * destruct (IMPL impl_nonSeq clint plic envI s1 s1' _ Hsem Hcp HrdE HvE HliveE HintE eq_refl Hseq Hgd)
             as [rfMid [x [_ [_ [_ [_ [_ [_ [_ [_ [_ [Hcp' _]]]]]]]]]]]].

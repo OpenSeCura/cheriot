@@ -282,11 +282,11 @@ Ltac step_pure :=
   | |- pureAction (IfElse _ _ _ _ _) => split; [| split; [| intro]]
   end.
 
-Lemma pureAction_handleTrap :
+Lemma pureAction_executeException :
   forall pcAddrInit currPcc a b,
-    pureAction (@handleTrap pcAddrInit type currPcc a b).
+    pureAction (@executeException pcAddrInit type currPcc a b).
 Proof.
-  intros; unfold handleTrap; step_pure.
+  intros; unfold executeException; step_pure.
 Qed.
 
 Lemma evalActionFun_executeNonDeferred_some :
@@ -299,7 +299,7 @@ Proof.
   unfold executeNonDeferred, executeInterrupt, executeSequential, executeNonSequential,
          isInterruptPending, incrementMinstret, updateMshwmOnStore.
   repeat lazymatch goal with
-  | |- pureAction (@handleTrap ?pc ?ty ?c ?a ?b) => exact (pureAction_handleTrap pc c a b)
+  | |- pureAction (@executeException ?pc ?ty ?c ?a ?b) => exact (pureAction_executeException pc c a b)
   | |- pureAction (@readRegsList type ?k ?sz ?t ?l ?i) => exact (pureAction_readRegsList t k sz l i)
   | |- pureAction (@writeRegsList type ?k ?sz ?t ?l ?i ?v) => exact (pureAction_writeRegsList t k sz l i v)
   | |- pureAction (Return _) => exact I

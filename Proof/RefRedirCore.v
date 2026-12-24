@@ -389,7 +389,8 @@ Section RedirCore.
     ex_canProceed (iExecA s1') = ex_canProceed (iExecA s1) /\ ex_firstSlot (iExecA s1') = ex_firstSlot (iExecA s1) /\
     ex_handoff (iExecA s1') = ex_handoff (iExecA s1) /\ iDecodeA s1' = iDecodeA s1 /\ iPccA s1' = iPccA s1 /\
     ex_redirect (iExecA s1') = ex_redirect (iExecA s1) /\
-    (ACC hdDmFull s1' = true -> ACC hdDmFull s1 = true).
+    (ACC hdDmFull s1' = true -> ACC hdDmFull s1 = true) /\
+    rfIntBits pcAddrInit (iRfA s1') = rfIntBits pcAddrInit (iRfA s1).
 
   (* No change, or dataMem was busy (so the empty and core-write checks of the hand-off are void) *)
   Definition HandStep (s1 s1' : IState) : Prop :=
@@ -397,10 +398,10 @@ Section RedirCore.
 
   Lemma hand_dm : forall s1 s1', HandStep s1 s1' -> HandA s1 -> HandA s1'.
   Proof.
-    intros s1 s1' [-> | [He [E1 [E2 [E3 [E4 [E5 [E6 E7]]]]]]]] H; [exact H |].
+    intros s1 s1' [-> | [He [E1 [E2 [E3 [E4 [E5 [E6 [E7 E8]]]]]]]]] H; [exact H |].
     revert H; apply (ACC HandInv_frame);
       [exact E1 | exact E2 | exact E3 | intros _; unfold hdHead; rewrite E4; reflexivity | exact E5
-      | unfold iRedirValid, ex_redirValid; rewrite E6; intros h; exact h | exact E7].
+      | unfold iRedirValid, ex_redirValid; rewrite E6; intros h; exact h | exact E7 | exact E8].
   Qed.
 
   Lemma hdDmFull_eq :
@@ -427,25 +428,33 @@ Section RedirCore.
 
   Lemma handFrame_of :
     forall s1 s1', iExecA s1' = iExecA s1 -> iDecodeA s1' = iDecodeA s1 -> iPccA s1' = iPccA s1 ->
-      dataMem_fifo dataMemCapacity (ACC iDm s1') = dataMem_fifo dataMemCapacity (ACC iDm s1) -> HandFrame s1 s1'.
+      dataMem_fifo dataMemCapacity (ACC iDm s1') = dataMem_fifo dataMemCapacity (ACC iDm s1) ->
+      rfIntBits pcAddrInit (iRfA s1') = rfIntBits pcAddrInit (iRfA s1) -> HandFrame s1 s1'.
   Proof.
-    intros s1 s1' Eex Ede Ep Ef; unfold HandFrame; rewrite Eex.
+    intros s1 s1' Eex Ede Ep Ef Ei; unfold HandFrame; rewrite Eex.
     split; [reflexivity |]; split; [reflexivity |]; split; [reflexivity |].
     split; [exact Ede |]; split; [exact Ep |]; split; [reflexivity |].
-    rewrite !hdDmFull_eq, Ef; intros h; exact h.
+    split; [rewrite !hdDmFull_eq, Ef; intros h; exact h | exact Ei].
   Qed.
 
+  Lemma intBits_rf : forall (s1 s1' : IState), iRfA s1' = iRfA s1 -> rfIntBits pcAddrInit (iRfA s1') = rfIntBits pcAddrInit (iRfA s1).
+  Proof. intros s1 s1' E; rewrite E; reflexivity. Qed.
+
+  Lemma intBits_gpr : forall (s1 s1' : IState) d v, iRfA s1' = writeGprVal pcAddrInit d v (iRfA s1) ->
+    rfIntBits pcAddrInit (iRfA s1') = rfIntBits pcAddrInit (iRfA s1).
+  Proof. intros s1 s1' d v E; rewrite E; apply rfIntBits_writeGprVal. Qed.
+
   Lemma dmFrame_hand : forall s1 s1', ACC DmFrame s1 s1' -> HandFrame s1 s1'.
-  Proof. intros s1 s1' [Erf _ _ _ _ Ede Eex _ Edmf]; exact (handFrame_of s1 s1' Eex Ede (pcc_rf _ _ Erf) Edmf). Qed.
+  Proof. intros s1 s1' [Erf _ _ _ _ Ede Eex _ Edmf]; exact (handFrame_of s1 s1' Eex Ede (pcc_rf _ _ Erf) Edmf (intBits_rf _ _ Erf)). Qed.
 
   Lemma dws_hand : forall s1 s1' d v, ACC DmWbStep s1 s1' d v -> HandFrame s1 s1'.
   Proof.
-    intros s1 s1' d v [Erf _ _ _ _ _ _ _ Ede Eex _ Edmf _]; exact (handFrame_of s1 s1' Eex Ede (pcc_gpr _ _ _ _ Erf) Edmf).
+    intros s1 s1' d v [Erf _ _ _ _ _ _ _ Ede Eex _ Edmf _]; exact (handFrame_of s1 s1' Eex Ede (pcc_gpr _ _ _ _ Erf) Edmf (intBits_gpr _ _ _ _ Erf)).
   Qed.
 
   Lemma dwk_hand : forall s1 s1' d v, ACC DmWbKStep s1 s1' d v -> HandFrame s1 s1'.
   Proof.
-    intros s1 s1' d v [Erf _ _ _ Ede Eex _ Edmf _]; exact (handFrame_of s1 s1' Eex Ede (pcc_gpr _ _ _ _ Erf) Edmf).
+    intros s1 s1' d v [Erf _ _ _ Ede Eex _ Edmf _]; exact (handFrame_of s1 s1' Eex Ede (pcc_gpr _ _ _ _ Erf) Edmf (intBits_gpr _ _ _ _ Erf)).
   Qed.
 
   Lemma revRpQ_hand : forall s1 s1', ACC RevRpQ s1 s1' -> HandStep s1 s1'.
@@ -491,6 +500,7 @@ Section RedirCore.
     split; [exact (pcc_rf _ _ Erf) |]; split; [exact Erd |].
     assert (Hne : Zmod.eqb (fifo_size (dataMem_fifo dataMemCapacity (ACC iDm s1))) Zmod.zero = false)
       by (unfold iDmBuf in Eb; rewrite (fifo_size_eqb_zero _ _ _ Hw), Eb; reflexivity).
+    split; [| exact (intBits_rf _ _ Erf)].
     intros C; rewrite hdDmFull_eq, Edmf, (fifo_deq_notFull _ _ _ Hw Hne) in C; discriminate C.
   Qed.
 
@@ -509,7 +519,7 @@ Section RedirCore.
   Proof.
     intros s1 s1' [[smd [-> _]] | [smd [l1 [l2 [d [v [-> _]]]]]]]; apply (ACC HandInv_frame);
       first [reflexivity | intros _; reflexivity | exact (pcc_gpr s1 (ACC mdWbSet s1 smd d v) d v eq_refl)
-            | intros h; exact h].
+            | exact (intBits_gpr s1 (ACC mdWbSet s1 smd d v) d v eq_refl) | intros h; exact h].
   Qed.
 
   (* --- 5. The Stages --- *)

@@ -586,10 +586,10 @@ Section ExecStageStepOK.
     apply PG_IfElse; [intros _; pg_base | intros _; pg_base | intros ?; pg_base].
   Qed.
 
-  Local Lemma PreservesGpr_handleTrap :
+  Local Lemma PreservesGpr_executeException :
     forall idx pcc mc mt,
-      PreservesGpr idx (@handleTrap pcAddrInit type pcc mc mt).
-  Proof. intros; unfold handleTrap; pg_base. Qed.
+      PreservesGpr idx (@executeException pcAddrInit type pcc mc mt).
+  Proof. intros; unfold executeException; pg_base. Qed.
 
   Local Ltac pg_lin :=
     repeat lazymatch goal with
@@ -599,7 +599,7 @@ Section ExecStageStepOK.
     | |- PreservesGpr _ (@isInterruptPending pcAddrInit type _ _) => apply PreservesGpr_isInterruptPending
     | |- PreservesGpr _ (@incrementMinstret pcAddrInit type) => apply PreservesGpr_incrementMinstret
     | |- PreservesGpr _ (@updateMshwmOnStore pcAddrInit type _) => apply PreservesGpr_updateMshwmOnStore
-    | |- PreservesGpr _ (@handleTrap pcAddrInit type _ _ _) => apply PreservesGpr_handleTrap
+    | |- PreservesGpr _ (@executeException pcAddrInit type _ _ _) => apply PreservesGpr_executeException
     | |- PreservesGpr _ (Return _) => apply PG_Return
     | |- PreservesGpr _ (LetExp _ _ _) => apply PG_LetExp; intros ?
     | |- PreservesGpr _ (LetAction _ _ _) => apply PG_LetAction; [| intros ?]
@@ -618,8 +618,8 @@ Section ExecStageStepOK.
       | intros ?; pg_lin ].
 
   Local Lemma PreservesGpr_executeInterrupt :
-    forall idx pcc meip mtip,
-      PreservesGpr idx (@executeInterrupt pcAddrInit type pcc meip mtip).
+    forall idx pcc,
+      PreservesGpr idx (@executeInterrupt pcAddrInit type pcc).
   Proof. intros; unfold executeInterrupt; pg_lin. Qed.
 
   Local Lemma PreservesGpr_executeSequential :

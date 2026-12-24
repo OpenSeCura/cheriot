@@ -19,7 +19,7 @@ From Guru Require Import Primitives Library Syntax Combinators Notations Semanti
 From Cheriot Require Import SpecDefines Spec SpecDevice Clint Plic SpecRevoker.
 From Cheriot Require Import Impl ImplCommon ImplDevice ImplRevoker ImplMulDiv.
 From Cheriot.Proof Require Import ImplSpec SimDevices SimExecute SimFetchDecode.
-From Cheriot.Proof Require Import RefRel RefCoreRel RefRevoker RefPeriph RefRevBitRule RefRedirect RefExecImpl RefExecFrame.
+From Cheriot.Proof Require Import RefRel RefCoreRel RefRevoker RefPeriph RefRevBitRule RefRedirect RefExecImpl RefExecFrame RefGhost.
 
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -117,7 +117,7 @@ Section RedirStep.
     assert (Hh' : ACC HandInv s1').
     { revert Hh; subst s1'; apply (ACC HandInv_frame);
         [reflexivity | reflexivity | reflexivity | intros _; reflexivity | reflexivity | intros h; exact h
-        | intros h; exact h]. }
+        | intros h; exact h | reflexivity]. }
     assert (Ev : validA s1' = validA s1) by (subst s1'; reflexivity).
     destruct (validA s1) eqn:Hv.
     - erewrite effS_true in Hg by exact Hv.
@@ -196,7 +196,7 @@ Section RedirStep.
       exact (f_equal tagEcap (readPcc_incr pcAddrInit (ACC iRf s))).
     - intros s; apply (ACC HandInv_frame);
         [reflexivity | reflexivity | reflexivity | intros _; reflexivity | exact (readPcc_incr pcAddrInit (ACC iRf s))
-        | intros h; exact h | intros h; exact h].
+        | intros h; exact h | intros h; exact h | exact (rfIntBits_incr pcAddrInit (ACC iRf s))].
   Qed.
 
   Ltac det_sem lem :=
@@ -231,7 +231,7 @@ Section RedirStep.
       [det_sem (@evalActionPropGen_setDecodeCanProceed decodeCapacity) | det_sem' (@evalActionPropGen_setDecodeCanProceed decodeCapacity) | reflexivity | reflexivity | intros s H; exact H
        | intros s; apply (ACC HandInv_frame);
          [reflexivity | reflexivity | reflexivity | intros _; reflexivity | reflexivity
-         | intros h; exact h | intros h; exact h] | exact Hok].
+         | intros h; exact h | intros h; exact h | reflexivity] | exact Hok].
   Qed.
 
   Lemma lift_setExecCp :

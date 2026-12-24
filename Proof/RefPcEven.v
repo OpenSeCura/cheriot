@@ -69,7 +69,7 @@ Proof.
   rewrite Zplus_mod, H; destruct c; reflexivity.
 Qed.
 
-(* The leaves of `executeNonSequential` and `handleTrap`, in the actions' syntax *)
+(* The leaves of `executeNonSequential` and `executeException`, in the actions' syntax *)
 Lemma pcAligned_upd :
   forall v : type FullECapWithTag,
     pcAligned (evalExpr (#v `{ "addr" <- {< TruncMsb (AddrSz - 1) 1 (##v`"addr"),
@@ -147,13 +147,13 @@ Section ExecEven.
             end).
 
   Lemma executeInterrupt_nextPcc_even :
-    forall {env : Env (rfTree pcAddrInit)} pcc meip mtip (rf rf' : RfState pcAddrInit) out,
-      SemAction env (@executeInterrupt pcAddrInit type pcc meip mtip) rf rf' out ->
+    forall {env : Env (rfTree pcAddrInit)} pcc (rf rf' : RfState pcAddrInit) out,
+      SemAction env (@executeInterrupt pcAddrInit type pcc) rf rf' out ->
       pcAligned (defNextPcc out).(Snd).(Snd).(Fst).
   Proof.
-    intros env pcc meip mtip rf rf' out Hsem.
+    intros env pcc rf rf' out Hsem.
     refine (allReturns_SemAction _ rf rf' out (fun r => pcAligned (defNextPcc r).(Snd).(Snd).(Fst)) _ Hsem).
-    unfold executeInterrupt, handleTrap; even_steps.
+    unfold executeInterrupt; even_steps.
     apply pcAligned_clear.
   Qed.
 
@@ -165,6 +165,6 @@ Section ExecEven.
   Proof.
     intros env pcc meip mtip aluOut rf rf' out Hpc Hsem.
     refine (allReturns_SemAction _ rf rf' out (fun r => pcAligned (defNextPcc r).(Snd).(Snd).(Fst)) _ Hsem).
-    unfold executeNonSequential, handleTrap; even_steps; even_leaf Hpc.
+    unfold executeNonSequential, executeException; even_steps; even_leaf Hpc.
   Qed.
 End ExecEven.

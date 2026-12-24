@@ -396,7 +396,7 @@ Definition aluIsMemOrFence (aluOut : type AluOutUnion) : bool :=
   let noExc    : type NoExceptionUnion   := evalExpr (#nonSeqOp `! "NoException") in
   evalExpr (And [ #isNoExc ; #noExc `? "DataMem" ]).
 
-Definition aluIsVirtCsr (aluOut : type AluOutUnion) : bool :=
+Definition aluIsMipCsr (aluOut : type AluOutUnion) : bool :=
   let aluOp      : type AluOpUnion              := evalExpr (##aluOut`"Op") in
   let nonSeqOp   : type NonSequentialUnion      := evalExpr (#aluOp `! "NonSequential") in
   let isNonSeq   : type Bool                         := evalExpr (#aluOp `? "NonSequential") in
@@ -409,14 +409,14 @@ Definition aluIsVirtCsr (aluOut : type AluOutUnion) : bool :=
   let sDest      : type (TaggedUnion ScrCsrIdx) := evalExpr (##scrCsr`"SpecialDest") in
   let isCsr      : type Bool                         := evalExpr (And [ #isScrCsr ; #sDest `? "Csr" ]) in
   let csrIdx     : type (Bit CsrIdxSz)          := evalExpr (#sDest `! "Csr") in
-  evalExpr (And [ #isCsr ; @csrIdxIsVirtual type csrIdx ]).
+  evalExpr (And [ #isCsr ; @csrIdxMip type csrIdx ]).
 
 (* The stall guards of the sequential and the non-sequential branches *)
 Definition seqGuardV (isMul isDiv mulFull divFull : type Bool) : bool :=
   evalExpr (And [ Or [ Not #isMul ; Not #mulFull ] ; Or [ Not #isDiv ; Not #divFull ] ]).
 
-Definition nonSeqGuardV (isMemOrFence dmFull isVirtCsr dmEmpty noWr : type Bool) : bool :=
-  evalExpr (And [ Or [ Not #isMemOrFence ; Not #dmFull ] ; Or [ Not #isVirtCsr ; And [ #dmEmpty ; #noWr ] ] ]).
+Definition nonSeqGuardV (isMemOrFence dmFull isMipCsr dmEmpty noWr : type Bool) : bool :=
+  evalExpr (And [ Or [ Not #isMemOrFence ; Not #dmFull ] ; Or [ Not #isMipCsr ; And [ #dmEmpty ; #noWr ] ] ]).
 
 (* The redirect test of the non-sequential branch *)
 Definition execRedirect (aluOut : type AluOutUnion) (execOut : type ExecuteOut) (predPc : type Addr) : bool :=
@@ -638,7 +638,8 @@ Section ExecImpl.
   Definition stHand (s1 : IState) : type ExecHandoff := ex_handoff (iExecA s1).
   Definition stLaterHead (s1 : IState) : type (Option DecodeToAluEntry) :=
     ((hoHead (stHand s1)).(Fst) ,,
-     (andb (hoHead (stHand s1)).(Snd).(Fst) (negb (orb (stMeip s1) (stMtip s1))) ,, tt)).
+     (andb (hoHead (stHand s1)).(Snd).(Fst)
+           (negb (andb (hoMie (stHand s1)) (orb (stMeip s1) (stMtip s1)))) ,, tt)).
   Definition stHeadE (s1 : IState) : type (Option DecodeToAluEntry) :=
     if stFirst s1 then stHead s1 else stLaterHead s1.
   Definition stPccE (s1 : IState) : type FullECapWithTag :=
@@ -649,6 +650,9 @@ Section ExecImpl.
   Definition stDmEmptyE (s1 : IState) : bool := andb (stFirst s1) (stDmEmpty s1).
   Definition stNoWrE (s1 : IState) : bool := andb (stFirst s1) (stNoWr s1).
   Definition stIntE (s1 : IState) : bool := andb (stFirst s1) (stInt s1).
+  (* mie: the step's own read in the first slot, the hand-off's in a later slot *)
+  Definition stMieE (s1 : IState) : bool :=
+    if stFirst s1 then rfMie pcAddrInit (iRfA s1) else hoMie (stHand s1).
   Definition stPendEE (s1 : IState) : type Epoch :=
     evalExpr (FromBit Epoch (ToBit (k := Bool) (Var type Bool (stRedirE s1)))).
   Definition stEffE (s1 : IState) : type Epoch :=
@@ -679,11 +683,12 @@ Section ExecImpl.
   (* A later slot sees a head only while no interrupt line is up *)
   Lemma stLaterHead_valid :
     forall s1, (stLaterHead s1).(Snd).(Fst) = true ->
-      (hoHead (stHand s1)).(Snd).(Fst) = true /\ stMeip s1 = false /\ stMtip s1 = false.
+      (hoHead (stHand s1)).(Snd).(Fst) = true /\
+      andb (hoMie (stHand s1)) (orb (stMeip s1) (stMtip s1)) = false.
   Proof.
     intros s1 H; unfold stLaterHead in H; cbn [Fst Snd] in H.
-    destruct ((hoHead (stHand s1)).(Snd).(Fst)), (stMeip s1), (stMtip s1); cbn in H;
-      first [discriminate H | repeat split; reflexivity].
+    destruct ((hoHead (stHand s1)).(Snd).(Fst)), (andb (hoMie (stHand s1)) (orb (stMeip s1) (stMtip s1)));
+      cbn in H; first [discriminate H | repeat split; reflexivity].
   Qed.
 
   Ltac exec_open H :=
@@ -749,6 +754,9 @@ Section ExecImpl.
     eapply fw_liftRead in H;
     [| intros env_ sub_ Q_ HQ_; apply (proj1 (evalActionPropGen_readRegsList _ _ _ _)) in HQ_;
        rewrite (readPcc_idx0 pcAddrInit) in HQ_; exact HQ_]; cbv beta in H.
+  Ltac exec_r_mie H :=
+    eapply fw_liftRead in H;
+    [| intros env_ sub_ Q_ HQ_; exact (proj1 (evalActionPropGen_readRegsList _ _ _ _) HQ_)]; cbv beta in H.
   Ltac exec_r_meip H :=
     eapply fw_liftRead in H; [| exact (read_of_sem _ _ meip_sem)]; cbv beta in H.
   Ltac exec_r_mtip H :=
@@ -759,7 +767,7 @@ Section ExecImpl.
     cbv beta in H.
   Ltac exec_reads H :=
     exec_r_clear H; exec_r_head H; exec_r_dmFull H; exec_r_dmEmpty H; exec_r_noWr H; exec_r_redir H;
-    exec_r_pcc H; exec_r_meip H; exec_r_mtip H; exec_r_int H; exec_r_mulFull H; exec_r_divFull H;
+    exec_r_pcc H; exec_r_mie H; exec_r_meip H; exec_r_mtip H; exec_r_int H; exec_r_mulFull H; exec_r_divFull H;
     exec_r_epoch H.
 
   (* `decode_deq`, inside a block *)
@@ -823,7 +831,8 @@ Section ExecImpl.
     exec_letV H (Option DecodeToAluEntry) (stLaterHead s1);
     exec_letV H (Option DecodeToAluEntry) (stHeadE s1);
     exec_letV H FullECapWithTag (stPccE s1); exec_letV H Bool (stRedirE s1); exec_letV H Bool (stDmFullE s1);
-    exec_letV H Bool (stDmEmptyE s1); exec_letV H Bool (stNoWrE s1); exec_letV H Bool (stIntE s1).
+    exec_letV H Bool (stDmEmptyE s1); exec_letV H Bool (stNoWrE s1); exec_letV H Bool (stIntE s1);
+    exec_letV H Bool (stMieE s1).
   Ltac exec_lets2 H := exec_lets H; exec_alu H; exec_lets H.
   (* the ALU variable is `stAluOutE s1` (compared through its arguments only) *)
   Ltac exec_aluEq s1 :=
@@ -960,7 +969,7 @@ Section ExecImpl.
       stIntE s1 = false ->
       a = stAluOutE s1 ->
       aluIsSeq a = false ->
-      nonSeqGuardV (aluIsMemOrFence a) (stDmFullE s1) (aluIsVirtCsr a) (stDmEmptyE s1) (stNoWrE s1) = false ->
+      nonSeqGuardV (aluIsMemOrFence a) (stDmFullE s1) (aluIsMipCsr a) (stDmEmptyE s1) (stNoWrE s1) = false ->
       ExecStutter s1 s1' /\ ex_canProceed (iExecA s1') = false.
   Proof.
     intros s1 s1' a H Hcp Hrd Hv Hlive Hint Ha Hseq Hg.
@@ -983,7 +992,7 @@ Section ExecImpl.
       stIntE s1 = true ->
       andb (stDmEmptyE s1) (stNoWrE s1) = true ->
       exists rfMid execOut,
-        SemAction defaultEnv (@executeInterrupt pcAddrInit type (stPccE s1) (stMeip s1) (stMtip s1))
+        SemAction defaultEnv (@executeInterrupt pcAddrInit type (stPccE s1))
           (iRfA s1) rfMid execOut /\
         iRfA s1' = writePcc pcAddrInit (defNextPcc execOut) rfMid /\
         iWbA s1' = stWbE s1 /\
@@ -1050,7 +1059,7 @@ Section ExecImpl.
   (* The hand-off a sequential commit leaves for the next slot *)
   Definition stHandOut (s1 : IState) : type ExecHandoff :=
     (fifoFirstVal (fifoDeqState (D2AF s1)) ,, (stNextPccE s1 ,,
-     (stRedirE s1 ,, (stDmFullE s1 ,, tt)))).
+     (stRedirE s1 ,, (stDmFullE s1 ,, (stMieE s1 ,, tt))))).
 
   (* Sequential: execute, write the PCC with the predicted PC and the hand-off, then the mulDiv
    * enqueue or the wait-bit clear *)
@@ -1133,7 +1142,7 @@ Section ExecImpl.
       stIntE s1 = false ->
       a = stAluOutE s1 ->
       aluIsSeq a = false ->
-      nonSeqGuardV (aluIsMemOrFence a) (stDmFullE s1) (aluIsVirtCsr a) (stDmEmptyE s1) (stNoWrE s1) = true ->
+      nonSeqGuardV (aluIsMemOrFence a) (stDmFullE s1) (aluIsMipCsr a) (stDmEmptyE s1) (stNoWrE s1) = true ->
       exists rfMid execOut,
         SemAction defaultEnv (@executeNonSequential pcAddrInit type (stPccE s1) (stMeip s1) (stMtip s1) a)
           (iRfA s1) rfMid execOut /\

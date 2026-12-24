@@ -7,42 +7,50 @@ Use this [link](https://github.com/CHERIoT-Platform/cheriot-rtos/blob/main/docs/
 
 ## Architectural & Specification Differences (`cheriot-sail` vs. Our Specification)
 
-While `cheriot-sail` is the defacto standard specification, our ISA specification (and hence the implementation) incorporate several targeted architectural modifications and optimized encodings:
+Our ISA specification (and hence the implementation) has the following intentional differences compared to `cheriot-sail`, which came about to optimize or clean up the specification and implementation instead of carrying over legacy RISC-V choices:
 
-1. **Deferred Jump Faults**:
+1. **Separate Exception and Interrupt Paths** (see `../InterruptExceptionSplit.md`):
+   - A synchronous exception sets `MePcc`, `mcause` and `mtval` and jumps to `Mtcc`. It does not change `mie`. `mret` only jumps to `MePcc`.
+   - An interrupt is taken when `mie` is set and any of `MEIP`, `MTIP` or `MSIP` is set. It saves the `PCC` in `MiPcc`, clears `mie` and jumps to `Mitcc`; `MePcc`, `mcause` and `mtval` are untouched. There is no interrupt cause register: the handler reads `mip`.
+   - Interrupt return, `MiRet`, reuses the `sret` encoding (needs `ASR`): it jumps to `MiPcc`, sets `mie` and clears `MSIP`.
+   - Special registers: `Mitcc` (25, resets to the executable root, like `Mtcc`), `MiPcc` (26, resets to null) and `Miscratchc` (27, resets to null), besides `Mtcc` (28), `Mtdc` (29), `Mscratchc` (30) and `MePcc` (31).
+   - `mstatus` is replaced by `mie` (`0x304`), which holds only the global interrupt enable, in bit 0; writes keep only that bit. There is no `MPIE` and no per-source enable, and an access to `0x300` is an illegal instruction.
+   - Sentries still set or clear `mie` as before.
+
+2. **Deferred Jump Faults**:
    - In `cheriot-sail`, invalid `CJALR` targets/sentries synchronously raise hardware exceptions in the execute stage.
    - In our ISA specification, `CJALR`, `CJAL`, and branches do **not** synchronously fault on invalid targets/sentries. Instead, they clear `PCC.tag` (marking `PCC` invalid). The exception is deferred until the subsequent **Instruction Fetch (IF)** stage.
    - The source of the jump is not recorded: on a deferred jump fault, `MePcc` holds the `PCC` of the faulting *fetch*, and there is no register holding the `PCC` of the jump/branch that produced it.
 
-2. **5-bit `cE` Capability Encoding**:
+3. **5-bit `cE` Capability Encoding**:
    - In standard CHERIoT, capability bounds use a compressed exponent E.
    - In our ISA specification (`SpecDefines.v`), `cE` is 5 bits (`ExpSz = 5`), `cT` is 8 bits (`CapcTSz = 8`), `B` is 9 bits (`CapBSz = 9`), and permissions `p` are 6 bits.
    - The property M_msb = (cE != 0) is leveraged such that cE = 0x1F (all ones) represents E = 0 with M_msb = 1, allowing exact 32-bit representation of decompressed bounds.
 
-3. **`ScrSanitizer` Tag Sanitization**:
-   - Tag validation on SCR writes checks LSB = 0 for `MePcc` and `Mtcc`, and `ScrCsr` clears the LSB of the written address for both. Writing an odd address clears the tag rather than raising an immediate fault or modifying the capability metadata.
+4. **`ScrSanitizer` Tag Sanitization**:
+   - Tag validation on SCR writes checks LSB = 0 for `MePcc`, `Mtcc`, `MiPcc` and `Mitcc`, and `ScrCsr` clears the LSB of the written address for all four. Writing an odd address clears the tag rather than raising an immediate fault or modifying the capability metadata.
 
-4. **Unified `MTVAL` Encoding for All Exceptions**:
+5. **Unified `MTVAL` Encoding for All Exceptions**:
    - In our ISA specification, all exceptions, including standard RISC-V exceptions, set `MTVAL` in the same structured format (`{S, RegIdx, Cause}`) that CHERI exceptions use, regardless of whether `MCAUSE` is a CHERI or standard RISC-V cause code.
    - For example:
      - **Illegal Instruction** (`EXC_IllegalInst`): `MTVAL.RegIdx` points to `PCC` (the PC capability where the illegal instruction was fetched).
      - **Misaligned Accesses** (`EXC_LoadAddrMisaligned`, `EXC_StoreAddrMisaligned`): `MTVAL.RegIdx` points to the capability register (`cs1`) performing the dereference.
 
-5. **MMIO Register Decoding & Peripheral Interrupt Semantics**:
+6. **MMIO Register Decoding & Peripheral Interrupt Semantics**:
    - **Word-Aligned Register Decoding**: For peripherals (`SpecRevoker.v`, `Clint.v`, `Plic.v`), register offset decoding ignores the low 2 bits (`LgNumBytesXlen`), treating accesses within a 4-byte boundary as addressing the corresponding 32-bit register.
    - **Revoker W1C Semantics**: `SpecRevoker.v` implements Write-1-to-Clear (W1C) semantics: writing a word with bit 0 set clears the interrupt, while bit 0 = 0 leaves the status untouched. Writes to unrelated registers do not disturb `interruptStatus`.
    - **Sticky Timer Interrupt**: Timer comparisons (`mtime >= mtimecmp`) in `Clint.v` are unsigned. To prevent dropped interrupts when `mtimecmp` is close to `2^64 - 1` and `mtime` rolls over to 0, `Clint.v` latches the match in `mtip` (and samples it into `sampledMtip`), clearing both only on an MMIO write to `mtimecmp` (`0x4000`) or `mtimecmph` (`0x4004`).
 
-6. **Writes to Read-Only Registers Raise `IllegalInst`**:
-   - `mip` CSR is read-only (its `MEIP` and `MTIP` bits reflect peripheral interrupt pending registers in `Plic.v` and `Clint.v`)
-   - A `CSRRS[I]`/`CSRRC[I]` from register `c0` or immediate value 0 to `mip` is read-only and hence legal. Any CSR instruction that writes `mip` is illegal.
+7. **`mip` Has One Writable Bit**:
+   - `mip`'s `MEIP` and `MTIP` bits reflect the peripheral interrupt pending registers in `Plic.v` and `Clint.v` and cannot be written.
+   - `MSIP` (bit 3) is a stored bit: a CSR write to `mip` (which needs `ASR`) changes only `MSIP`. Interrupt return (`MiRet`) clears it.
 
-7. **`WFI` Decoded as an Alias for `ECALL`**:
+8. **`WFI` Decoded as an Alias for `ECALL`**:
    - In `Decoder.v`, `WFI` (`SYSTEM` opcode with `funct3 = 0` and `csrAddr = 0x105`) is decoded as part of `isECall`, raising `EXC_ECallM` (`mcause = 11`).
-   - In CHERIoT RTOS, `ECALL` (`mcause = 11`) simply invokes the scheduler (`scheduler::exception_entry`) to expire any elapsed timers (`Timer::expiretimers()`) and switch to the next runnable thread (`Thread::schedule()`), advancing `mepcc` by 4 on return.
+   - In the CHERIoT RTOS switcher, `ECALL` (`mcause = 11`) is a yield: the exception handler sets `MSIP`, the interrupt handler calls the scheduler (`scheduler::exception_entry`), which expires any elapsed timers (`Timer::expiretimers()`) and switches to the next runnable thread (`Thread::schedule()`), and the exception handler returns past the `ECALL` when the thread resumes.
    - Since `WFI` is executed in the idle thread loop (`wfi; j .Lidle_loop` in `boot.S`) when all user threads are sleeping, treating `WFI` as `ECALL` causes the idle thread to immediately yield into the scheduler, poll `mtime` to wake up any threads whose timeout has elapsed, and switch threads without requiring dedicated `WFI` stall state.
 
-8. **Revoker's epoch is read-only**:
+9. **Revoker's epoch is read-only**:
    - This prevents conflicts if software tries to write the epoch mid-sweep
 <!--
 ---

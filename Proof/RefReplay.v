@@ -157,11 +157,11 @@ Qed.
 (* --- 2. Booleans of the Interrupt Check --- *)
 
 Lemma andb_orb_mono :
-  forall a b c m1 t1 m2 t2 : bool,
+  forall a c m1 t1 m2 t2 : bool,
     (m1 = true -> m2 = true) -> (t1 = true -> t2 = true) ->
-    andb a (orb (andb m2 b) (andb t2 c)) = false -> andb a (orb (andb m1 b) (andb t1 c)) = false.
+    andb a (orb (orb m2 t2) c) = false -> andb a (orb (orb m1 t1) c) = false.
 Proof.
-  intros [] [] [] [] [] [] [] H1 H2 H; cbn in *;
+  intros [] [] [] [] [] [] H1 H2 H; cbn in *;
     first [reflexivity | exact H | discriminate (H1 eq_refl) | discriminate (H2 eq_refl) | discriminate H].
 Qed.
 
@@ -430,7 +430,7 @@ Section Replay.
 
   Lemma execND_wp :
     forall (env : Env (rfTree pcAddrInit)) e rf0 rfMid execOut c pcc meip mtip aluOut Q,
-      isVirtualCsrAluOut (ge_aluOut e) = false ->
+      isMipCsrAluOut (ge_aluOut e) = false ->
       evalIsInterruptPending pcAddrInit (ge_meip e) (ge_mtip e) rf0 = false ->
       SemAction defaultEnv
         (@executeNonDeferred pcAddrInit type (readPcc pcAddrInit rf0) (ge_meip e) (ge_mtip e) (ge_aluOut e))
@@ -444,7 +444,7 @@ Section Replay.
     intros env e rf0 rfMid execOut c pcc meip mtip aluOut Q Hvc Hint Hsem Hav Ep Ea Hme Hmt HQ.
     subst pcc aluOut.
     pose proof (evalIsInterruptPending_mono pcAddrInit meip mtip (ge_meip e) (ge_mtip e) rf0 Hme Hmt Hint) as Hint'.
-    pose proof (proj1 (SemAction_executeNonDeferred_not_virtCsr_meip_mtip_indep pcAddrInit
+    pose proof (proj1 (SemAction_executeNonDeferred_not_mipCsr_meip_mtip_indep pcAddrInit
                          (readPcc pcAddrInit rf0) (ge_meip e) (ge_mtip e) meip mtip (ge_aluOut e) rf0 rfMid execOut
                          Hint Hint' Hvc) Hsem) as Hsem1.
     assert (Hsem2 : SemAction defaultEnv
@@ -464,7 +464,7 @@ Section Replay.
    * up to the deferred part, which the caller supplies for the entry's kind *)
   Lemma specStep_wp :
     forall rf0 m sl e rfMid execOut c Q,
-      isVirtualCsrAluOut (ge_aluOut e) = false ->
+      isMipCsrAluOut (ge_aluOut e) = false ->
       ge_aluOut e = geAluOut pcAddrInit rf0 e ->
       evalIsInterruptPending pcAddrInit (ge_meip e) (ge_mtip e) rf0 = false ->
       SemAction defaultEnv

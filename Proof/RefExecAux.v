@@ -398,14 +398,14 @@ Proof.
   cbn [allReturns]; destruct (evalExpr p); apply allReturns_any; exact H.
 Qed.
 
-Lemma allReturns_handleTrap :
+Lemma allReturns_executeException :
   forall pcAddrInit (pcc : type FullECapWithTag) (mc mt : type (Bit Xlen))
          (Q : type ExecuteOut -> Prop),
     (forall r, optValid (execMulDiv r) = false /\ optValid (execDataMem r) = false -> Q r) ->
-    allReturns (@handleTrap pcAddrInit type pcc mc mt) Q.
+    allReturns (@executeException pcAddrInit type pcc mc mt) Q.
 Proof.
   intros pcAddrInit pcc mc mt Q HQ.
-  unfold handleTrap;
+  unfold executeException;
     repeat (lazymatch goal with
             | |- allReturns (LetAction _ _ _) _ => simple apply allReturns_step_let; intro
             | |- allReturns (LetExp _ _ _) _ => simple apply allReturns_step_letexp
@@ -416,17 +416,17 @@ Proof.
     apply HQ; split; reflexivity.
 Qed.
 
-Lemma handleTrap_fields :
+Lemma executeException_fields :
   forall pcAddrInit {env : Env (rfTree pcAddrInit)}
          (pcc : type FullECapWithTag) (mc mt : type (Bit Xlen))
          (rf rf' : RfState pcAddrInit) (out : type ExecuteOut),
-    SemAction env (@handleTrap pcAddrInit type pcc mc mt) rf rf' out ->
+    SemAction env (@executeException pcAddrInit type pcc mc mt) rf rf' out ->
     optValid (execMulDiv out) = false /\ optValid (execDataMem out) = false.
 Proof.
   intros pcAddrInit env pcc mc mt rf rf' out Hsem.
   refine (allReturns_SemAction _ rf rf' out
             (fun r => optValid (execMulDiv r) = false /\ optValid (execDataMem r) = false) _ Hsem).
-  apply allReturns_handleTrap; intros ? H; exact H.
+  apply allReturns_executeException; intros ? H; exact H.
 Qed.
 
 Ltac step_allReturns :=
@@ -435,8 +435,8 @@ Ltac step_allReturns :=
       simple apply allReturns_step_let; intro
   | |- allReturns (LetExp _ _ _) _ =>
       simple apply allReturns_step_letexp
-  | |- allReturns (@handleTrap _ _ _ _ _) _ =>
-      simple apply allReturns_handleTrap; intros ? [? ?]
+  | |- allReturns (@executeException _ _ _ _ _) _ =>
+      simple apply allReturns_executeException; intros ? [? ?]
   | |- allReturns (IfElse _ _ _ _ (fun v => Return (Var _ _ v))) _ =>
       simple apply allReturns_IfElse_Ret
   | |- allReturns (IfElse _ _ _ _ _) _ =>
@@ -447,15 +447,15 @@ Ltac step_allReturns :=
 
 Lemma executeInterrupt_fields :
   forall pcAddrInit {env : Env (rfTree pcAddrInit)}
-         (pcc : type FullECapWithTag) (meip mtip : bool)
+         (pcc : type FullECapWithTag)
          (rf rf' : RfState pcAddrInit) (out : type ExecuteOut),
-    SemAction env (@executeInterrupt pcAddrInit type pcc meip mtip) rf rf' out ->
+    SemAction env (@executeInterrupt pcAddrInit type pcc) rf rf' out ->
     optValid (execMulDiv out) = false /\ optValid (execDataMem out) = false.
 Proof.
-  intros pcAddrInit env pcc meip mtip rf rf' out Hsem.
+  intros pcAddrInit env pcc rf rf' out Hsem.
   refine (allReturns_SemAction _ rf rf' out
             (fun r => optValid (execMulDiv r) = false /\ optValid (execDataMem r) = false) _ Hsem).
-  unfold executeInterrupt; repeat step_allReturns; split; assumption.
+  unfold executeInterrupt; repeat step_allReturns; split; reflexivity.
 Qed.
 
 Lemma executeNonSequential_mulDiv_none :

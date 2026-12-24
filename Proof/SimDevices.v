@@ -274,8 +274,8 @@ Section TickCycleSim.
   Definition evalIncrementMcycle
     (rf : TreeState ElemState (rfTree pcAddrInit))
     : TreeState ElemState (rfTree pcAddrInit) :=
-    let lowIdx  := evalExpr ($(getCsrPhysicalIdx "mcycle") : Expr type (Bit CsrIdxSz)) in
-    let highIdx := evalExpr ($(getCsrPhysicalIdx "mcycleh") : Expr type (Bit CsrIdxSz)) in
+    let lowIdx  := evalExpr ($(getCsrIdx "mcycle") : Expr type (Bit CsrIdxSz)) in
+    let highIdx := evalExpr ($(getCsrIdx "mcycleh") : Expr type (Bit CsrIdxSz)) in
     let currLow  := readCsr pcAddrInit lowIdx rf in
     let currHigh := readCsr pcAddrInit highIdx rf in
     let newVal   := evalExpr (Add [ {< #currHigh, #currLow >} ; $1 ] : Expr type (Bit DXlen)) in

@@ -55,7 +55,7 @@ Branch
 
 Cjal
 * CJAL cd, jimm20
-    Implicit Read : pcc, mstatus.MIE (in executeNonSequential when cd = c1 / cra)
+    Implicit Read : pcc, mie (in executeNonSequential when cd = c1 / cra)
     Implicit Write: pcc.addr, pcc.tag
     Note: executeNonSequential seals cOType of link capability when cd = c1 / cra
     Functional Units:
@@ -102,8 +102,8 @@ CSetAddr
 
 Cjalr
 * CJALR cd, cs1, simm12
-    Implicit Read : pcc, mstatus.MIE (in executeNonSequential when cd = c1 / cra)
-    Implicit Write: pcc, mstatus.MIE (in executeNonSequential when jumping to a valid sealed non-Ih sentry)
+    Implicit Read : pcc, mie (in executeNonSequential when cd = c1 / cra)
+    Implicit Write: pcc, mie (in executeNonSequential when jumping to a valid sealed non-Ih sentry)
     Note: executeNonSequential seals cOType of link capability when cd = c1 / cra
     Note: This doesn't generate exceptions; just clears tag.
     Note: AdderBeforeBoundsCheck clears bit 0 of the jump target (cs1.addr + simm12) when clearLsb is set
@@ -272,7 +272,7 @@ Csr
 * CSRRCI rd, csr, zimm5
     Note: Decode can cause exceptions for accessing certain CSRs if no ASR
     Note: CSRRS/RC[I] with a zero rs1/zimm5 field only read; ScrCsr_Write gates the write
-    Note: Decode raises IllegalInst on a write to a virtual CSR (mip), which has no register
+    Note: A write to mip changes only MSIP; a write to mie keeps only bit 0
     Note: CSR read, GPR writeback of old CSR value, and CSR write happen in executeNonSequential
     Functional Units:
       a) ScrCsr (creates ScrCsrPayload with CSR operation info and operand)
@@ -282,15 +282,15 @@ Scr
     Implicit Read : pcc.perms
     Note: Decoder will cause exceptions if no ASR
     Note: ScrSanitizer will untag invalid capability, but not overwrite ecap
-    Note: ScrSanitizer checks for LSB = 1'b0 for MePcc and Mtcc
-    Note: ScrCsr also clears the LSB of the address written to MePcc and Mtcc, so the PCC loaded
-          from them by a trap or mret is always even
+    Note: ScrSanitizer checks for LSB = 1'b0 for MePcc, Mtcc, MiPcc and Mitcc
+    Note: ScrCsr also clears the LSB of the address written to MePcc, Mtcc, MiPcc and Mitcc, so the
+          PCC loaded from them by a trap, an interrupt, mret or MiRet is always even
     Note: cs1 = c0 makes this a pure read; ScrCsr_Write gates the write
     Note: Decode raises IllegalInst on a write to any read-only SCR
     Note: SCR read, GPR writeback of old SCR value, and SCR write happen in executeNonSequential
     Functional Units:
       a) ScrSanitizer (check if the last LSB bit is 0 for certain SCR writes)
-      b) ScrCsr (creates ScrCsrPayload with SCR write info using ScrSanitizer tag; clears the LSB for MePcc/Mtcc)
+      b) ScrCsr (creates ScrCsrPayload with SCR write info using ScrSanitizer tag; clears the LSB for MePcc/Mtcc/MiPcc/Mitcc)
 
 Lui
 * LUI rd, uimm20
@@ -367,12 +367,14 @@ EBreak
 
 Mret
 * MRET
-    Implicit Read : MEPCC, pcc.perms, mstatus.MPIE (in executeNonSequential)
-    Implicit Write: pcc, mstatus.MIE (in executeNonSequential)
+* MIRET (interrupt return; the SRET encoding)
+    Implicit Read : MEPCC (MRET), MIPCC (MIRET), pcc.perms (in executeNonSequential)
+    Implicit Write: pcc, mie := 1 and mip.MSIP := 0 (MIRET) (in executeNonSequential)
     Note: Decoder will cause exceptions if no ASR
-    Note: MEPCC read, mstatus update, and nextPcc computation happen in executeNonSequential
+    Note: MRET leaves mie unchanged
+    Note: MEPCC/MIPCC read, mie/mip update, and nextPcc computation happen in executeNonSequential
     Functional Units:
-      a) ControlFlow (creates CfPayload with Mret op)
+      a) ControlFlow (creates CfPayload with Mret op; isMiRet tells MIRET from MRET)
 
 Fence
 * FENCE
@@ -593,7 +595,7 @@ MulDiv:
 
 ControlFlow (Mux):
   Outputs: isCf, CfPayload {NewPcc, capChanged, CfOp {ControlFlowAddrOnly {Branch {isTaken} OR Cjal} OR
-                                                      ControlFlowAddrECap {interruptStatus, op {Cjalr {isCall, isReturn} OR Mret}}}}
+                                                      ControlFlowAddrECap {interruptStatus, op {Cjalr {isCall, isReturn} OR Mret {isMiRet}}}}}
   - Mret   : Mret
   - Cjal   : Cjal
   - Cjalr  : Cjalr
@@ -1358,9 +1360,10 @@ Section FunctionalUnits.
   Definition ScrSanitizer (tag : ty Bool) (addr : ty (Bit AddrSz)) (inst : ty Inst)
   : LetExpr ty Bool :=
     LetE scrIdx : Bit ScrAddrSz <- getScr inst ;
-    LetE isMePcc : Bool <- Eq #scrIdx $(getScrAddr "MePcc"%string) ;
-    LetE isMtcc : Bool <- Eq #scrIdx $(getScrAddr "Mtcc"%string) ;
-    LetE isSpecialPcc : Bool <- Or [ #isMePcc; #isMtcc ] ;
+    LetE isSpecialPcc : Bool <- Or [ Eq #scrIdx $(getScrAddr "MePcc"%string) ;
+                                     Eq #scrIdx $(getScrAddr "Mtcc"%string) ;
+                                     Eq #scrIdx $(getScrAddr "MiPcc"%string) ;
+                                     Eq #scrIdx $(getScrAddr "Mitcc"%string) ] ;
     LetE lsbZero : Bool <-
       Eq (TruncLsb (AddrSz - 1) 1 #addr) (Const ty (Bit 1) Zmod.zero) ;
     LetE keepTag : Bool <- Or [ Not #isSpecialPcc; #lsbZero ] ;
@@ -1633,6 +1636,7 @@ Section FunctionalUnits.
     LetE tagChanged  : Bool         <- And [ #isTakenCf ; Not (Eq #pccTagOut #pccTag) ] ;
     LetE ecapChanged : Bool         <- And [ #isCjalr ; Not (Eq #cjalrEcap #pccEcap) ] ;
     LetE capChanged  : Bool         <- Or [ #tagChanged ; #ecapChanged ; #isMret ] ;
+    LetE isMiRet      : Bool         <- Eq (#inst`[31:20]) $0x102 ;
 
     LetE cjalrOp : CjalrOp <- STRUCT {
       "isCall"     ::= #isCall ;
@@ -1643,7 +1647,7 @@ Section FunctionalUnits.
       "interruptStatus" ::= #cjalrIntStatus ;
       "op"              ::= ITE #isCjalr
                                 (UNION (ControlFlowAddrECapOpType, "Cjalr" ::= #cjalrOp))
-                                (UNION (ControlFlowAddrECapOpType, "Mret" ::= Const ty (Bit 0) Zmod.zero))
+                                (UNION (ControlFlowAddrECapOpType, "Mret" ::= #isMiRet))
     } ;
 
     LetE cfOpPayload : CfOp <-
@@ -1682,12 +1686,14 @@ Section FunctionalUnits.
       ITE #isScr
           (UNION (ScrCsrIdx, "Scr" ::= #scrIdx))
           (UNION (ScrCsrIdx, "Csr" ::= #csrIdx)) ;
-    (* MePcc and Mtcc hold instruction addresses, which are always even *)
+    (* MePcc, Mtcc, MiPcc and Mitcc hold instruction addresses, which are always even *)
     LetE scrAddr      : Bit ScrAddrSz <- getScr inst ;
     LetE isSpecialPcc : Bool <-
       And [ #isScr ;
             Or [ Eq #scrAddr $(getScrAddr "MePcc"%string) ;
-                 Eq #scrAddr $(getScrAddr "Mtcc"%string) ] ] ;
+                 Eq #scrAddr $(getScrAddr "Mtcc"%string) ;
+                 Eq #scrAddr $(getScrAddr "MiPcc"%string) ;
+                 Eq #scrAddr $(getScrAddr "Mitcc"%string) ] ] ;
     LetE specialAddr  : Addr <-
       ITE #isSpecialPcc {< TruncMsb (AddrSz - 1) 1 #operand, Const ty (Bit 1) Zmod.zero >} #operand ;
     LetE NewSpecialVal : FullECapWithTag <-

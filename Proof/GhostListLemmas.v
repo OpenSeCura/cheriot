@@ -198,34 +198,31 @@ Section RfActionCommutes.
     apply ActionCommutes_Return.
   Qed.
 
-  Lemma ActionCommutes_handleTrap_updGpr :
+  Lemma ActionCommutes_executeException_updGpr :
     forall wIdx wbVal (currPcc : type FullECapWithTag) (newMcause newMtval : type (Bit Xlen)),
       ActionCommutes (updGpr pcAddrInit wIdx wbVal)
-        (@handleTrap pcAddrInit type currPcc newMcause newMtval).
+        (@executeException pcAddrInit type currPcc newMcause newMtval).
   Proof.
     intros wIdx wbVal currPcc newMcause newMtval.
-    unfold handleTrap.
-    apply ActionCommutes_LetAction; [apply ActionCommutes_readCsr_updGpr | intros ?].
-    apply ActionCommutes_LetExp; intros ?.
-    apply ActionCommutes_LetExp; intros ?.
+    unfold executeException.
     apply ActionCommutes_LetAction; [apply ActionCommutes_readScr_updGpr | intros ?].
     apply ActionCommutes_Seq; [apply ActionCommutes_writeScr_updGpr |].
-    apply ActionCommutes_Seq; [apply ActionCommutes_writeCsr_updGpr |].
     apply ActionCommutes_Seq; [apply ActionCommutes_writeCsr_updGpr |].
     apply ActionCommutes_Seq; [apply ActionCommutes_writeCsr_updGpr |].
     apply ActionCommutes_Return.
   Qed.
 
   Lemma ActionCommutes_executeInterrupt_updGpr :
-    forall wIdx wbVal (currPcc : type FullECapWithTag) (meip mtip : bool),
+    forall wIdx wbVal (currPcc : type FullECapWithTag),
       ActionCommutes (updGpr pcAddrInit wIdx wbVal)
-        (@executeInterrupt pcAddrInit type currPcc meip mtip).
+        (@executeInterrupt pcAddrInit type currPcc).
   Proof.
-    intros wIdx wbVal currPcc meip mtip.
+    intros wIdx wbVal currPcc.
     unfold executeInterrupt.
-    apply ActionCommutes_LetAction; [apply ActionCommutes_readCsr_updGpr | intros ?].
-    repeat step_LetExp.
-    apply ActionCommutes_handleTrap_updGpr.
+    apply ActionCommutes_LetAction; [apply ActionCommutes_readScr_updGpr | intros ?].
+    apply ActionCommutes_Seq; [apply ActionCommutes_writeScr_updGpr |].
+    apply ActionCommutes_Seq; [apply ActionCommutes_writeCsr_updGpr |].
+    apply ActionCommutes_Return.
   Qed.
 
   Lemma ActionCommutes_executeSequential_updGpr :
@@ -261,7 +258,7 @@ Section RfActionCommutes.
     apply ActionCommutes_IfElse.
     - (* Exception *)
       repeat step_LetExp.
-      apply ActionCommutes_handleTrap_updGpr.
+      apply ActionCommutes_executeException_updGpr.
     - (* NoException *)
       apply ActionCommutes_Seq; [apply ActionCommutes_incrementMinstret_updGpr |].
       apply ActionCommutes_LetExp; intros ?.
@@ -323,16 +320,21 @@ Section RfActionCommutes.
                 ** (* Cjalr *)
                    apply ActionCommutes_LetExp; intros ?.
                    apply ActionCommutes_IfElse.
-                   --- apply ActionCommutes_LetExp; intros ?.
-                       apply ActionCommutes_writeCsr_updGpr.
+                   --- apply ActionCommutes_writeCsr_updGpr.
                    --- apply ActionCommutes_Return.
                    --- intros ?; apply ActionCommutes_Return.
-                ** (* Mret *)
+                ** (* Mret / MiRet *)
+                   apply ActionCommutes_LetExp; intros ?.
+                   apply ActionCommutes_LetAction; [apply ActionCommutes_readScr_updGpr | intros ?].
                    apply ActionCommutes_LetAction; [apply ActionCommutes_readScr_updGpr | intros ?].
                    apply ActionCommutes_LetExp; intros ?.
-                   apply ActionCommutes_Seq; [apply ActionCommutes_writeCsr_updGpr |].
-                   apply ActionCommutes_LetExp; intros ?.
-                   apply ActionCommutes_Return.
+                   apply ActionCommutes_IfElse.
+                   --- apply ActionCommutes_Seq; [apply ActionCommutes_writeCsr_updGpr |].
+                       apply ActionCommutes_writeCsr_updGpr.
+                   --- apply ActionCommutes_Return.
+                   --- intros ?.
+                       apply ActionCommutes_LetExp; intros ?.
+                       apply ActionCommutes_Return.
                 ** intros ?; apply ActionCommutes_Return.
              ++ intros ?; apply ActionCommutes_Return.
         * intros ?; apply ActionCommutes_Return.
@@ -390,7 +392,7 @@ Section FlushMulDivLemmas.
                updGpr readGpr updScr readScr updCsr readCsr writeGprVal
                evalActionPropGen
                executeNonDeferred executeNonSequential executeSequential
-               executeInterrupt handleTrap isInterruptPending regRead.
+               executeInterrupt executeException isInterruptPending regRead.
 
   Lemma writeGprVal_zero :
     forall dstIdx val (rf : RfState pcAddrInit),

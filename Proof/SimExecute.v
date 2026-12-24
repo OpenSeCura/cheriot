@@ -121,11 +121,12 @@ Section ExecuteTreeHelpers.
   Definition ex_handoff (ex : TreeState ElemState eTree) : type ExecHandoff :=
     ex.(Snd).(Snd).(Snd).(Snd).(Fst).
 
-  (* ExecHandoff = { head; pcc; redirPending; dataMemIn_isFull; dataMem_isEmpty; mem_noWriteRq } *)
+  (* ExecHandoff = { head; pcc; redirPending; dataMemIn_isFull; mie } *)
   Definition hoHead (h : type ExecHandoff) : type (Option DecodeToAluEntry) := h.(Fst).
   Definition hoPcc (h : type ExecHandoff) : type FullECapWithTag := h.(Snd).(Fst).
   Definition hoRedir (h : type ExecHandoff) : bool := h.(Snd).(Snd).(Fst).
   Definition hoDmFull (h : type ExecHandoff) : bool := h.(Snd).(Snd).(Snd).(Fst).
+  Definition hoMie (h : type ExecHandoff) : bool := h.(Snd).(Snd).(Snd).(Snd).(Fst).
 
   Definition ex_withFirstSlot (ex : TreeState ElemState eTree) (v : bool)
     : TreeState ElemState eTree :=
@@ -312,12 +313,39 @@ Section AluExecutionLemmas.
 
   Definition evalIsInterruptPending (meip mtip : bool)
     (rf : TreeState ElemState rTree) : bool :=
-    let mstatus := evalReadRegsList (csrPathsWithKind pcAddrInit) (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrPhysicalIdx "mstatus")) rf in
-    let mie     := evalReadRegsList (csrPathsWithKind pcAddrInit) (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrPhysicalIdx "mie")) rf in
-    let currMIE := evalExpr (@getMstatusMIE type (Var type (Bit Xlen) mstatus)) in
-    let meie    := evalExpr (@getMieMEIE type (Var type (Bit Xlen) mie)) in
-    let mtie    := evalExpr (@getMieMTIE type (Var type (Bit Xlen) mie)) in
-    andb currMIE (orb (andb meip meie) (andb mtip mtie)).
+    let mieV := evalReadRegsList (csrPathsWithKind pcAddrInit) (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "mie")) rf in
+    let mip     := evalReadRegsList (csrPathsWithKind pcAddrInit) (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "mip")) rf in
+    let currMIE := evalExpr (@getMie type (Var type (Bit Xlen) mieV)) in
+    let msip    := evalExpr (@getMipMSIP type (Var type (Bit Xlen) mip)) in
+    andb currMIE (orb (orb meip mtip) msip).
+
+  (* mie and mip.MSIP of a register file *)
+  Definition rfMie (rf : TreeState ElemState rTree) : bool :=
+    evalExpr (@getMie type (Var type (Bit Xlen)
+      (evalReadRegsList (csrPathsWithKind pcAddrInit) (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "mie")) rf))).
+  Definition rfMsip (rf : TreeState ElemState rTree) : bool :=
+    evalExpr (@getMipMSIP type (Var type (Bit Xlen)
+      (evalReadRegsList (csrPathsWithKind pcAddrInit) (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "mip")) rf))).
+
+  Lemma evalIsInterruptPending_split :
+    forall meip mtip rf,
+      evalIsInterruptPending meip mtip rf = andb (rfMie rf) (orb (orb meip mtip) (rfMsip rf)).
+  Proof. reflexivity. Qed.
+
+  (* Two register files that agree on mie and mip have the same MIE and MSIP *)
+  Lemma rfMie_ext :
+    forall rf1 rf2,
+      evalReadRegsList (csrPathsWithKind pcAddrInit) (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "mie")) rf2 =
+      evalReadRegsList (csrPathsWithKind pcAddrInit) (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "mie")) rf1 ->
+      rfMie rf2 = rfMie rf1.
+  Proof. intros rf1 rf2 E; unfold rfMie; rewrite E; reflexivity. Qed.
+
+  Lemma rfMsip_ext :
+    forall rf1 rf2,
+      evalReadRegsList (csrPathsWithKind pcAddrInit) (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "mip")) rf2 =
+      evalReadRegsList (csrPathsWithKind pcAddrInit) (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "mip")) rf1 ->
+      rfMsip rf2 = rfMsip rf1.
+  Proof. intros rf1 rf2 E; unfold rfMsip; rewrite E; reflexivity. Qed.
 
   Lemma evalActionPropGen_isInterruptPending :
     forall {env : Env rTree} (meip mtip : bool) (rf : TreeState ElemState rTree) P,
@@ -328,22 +356,21 @@ Section AluExecutionLemmas.
     unfold isInterruptPending, evalIsInterruptPending.
     cbn [evalActionPropGen].
     rewrite (evalActionPropGen_readRegsList (csrPathsWithKind pcAddrInit)
-               ($(getCsrPhysicalIdx "mstatus") : Expr type (Bit CsrIdxSz))).
+               ($(getCsrIdx "mie") : Expr type (Bit CsrIdxSz))).
     cbn [evalActionPropGen].
     rewrite (evalActionPropGen_readRegsList (csrPathsWithKind pcAddrInit)
-               ($(getCsrPhysicalIdx "mie") : Expr type (Bit CsrIdxSz))).
+               ($(getCsrIdx "mip") : Expr type (Bit CsrIdxSz))).
     cbn [evalActionPropGen].
-    change (evalExpr ($(getCsrPhysicalIdx "mstatus") : Expr type (Bit CsrIdxSz)))
-      with (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrPhysicalIdx "mstatus")).
-    change (evalExpr ($(getCsrPhysicalIdx "mie") : Expr type (Bit CsrIdxSz)))
-      with (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrPhysicalIdx "mie")).
-    set (mstatus := evalReadRegsList (csrPathsWithKind pcAddrInit)
-                      (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrPhysicalIdx "mstatus")) rf).
-    set (mie := evalReadRegsList (csrPathsWithKind pcAddrInit)
-                  (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrPhysicalIdx "mie")) rf).
-    set (currMIE := evalExpr (@getMstatusMIE type (Var type (Bit Xlen) mstatus))).
-    set (meie := evalExpr (@getMieMEIE type (Var type (Bit Xlen) mie))).
-    set (mtie := evalExpr (@getMieMTIE type (Var type (Bit Xlen) mie))).
+    change (evalExpr ($(getCsrIdx "mie") : Expr type (Bit CsrIdxSz)))
+      with (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "mie")).
+    change (evalExpr ($(getCsrIdx "mip") : Expr type (Bit CsrIdxSz)))
+      with (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "mip")).
+    set (mieV := evalReadRegsList (csrPathsWithKind pcAddrInit)
+                      (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "mie")) rf).
+    set (mip := evalReadRegsList (csrPathsWithKind pcAddrInit)
+                  (Zmod.of_Z (2 ^ CsrIdxSz) (getCsrIdx "mip")) rf).
+    set (currMIE := evalExpr (@getMie type (Var type (Bit Xlen) mieV))).
+    set (msip := evalExpr (@getMipMSIP type (Var type (Bit Xlen) mip))).
     reflexivity.
   Qed.
 
@@ -354,7 +381,7 @@ Section AluExecutionLemmas.
            (rf : TreeState ElemState rTree) P,
       evalIsInterruptPending meip mtip rf = true ->
       (evalActionPropGen env (@executeNonDeferred pcAddrInit type currPcc meip mtip aluOut) rf P <->
-       evalActionPropGen env (@executeInterrupt pcAddrInit type currPcc meip mtip) rf P).
+       evalActionPropGen env (@executeInterrupt pcAddrInit type currPcc) rf P).
   Proof.
     intros env currPcc meip mtip aluOut rf P Hint.
     unfold executeNonDeferred.
@@ -408,14 +435,12 @@ Section AluExecutionLemmas.
     split; intros H; exact H.
   Qed.
 
-  Lemma evalExpr_csrIdxIsVirtual :
+  Lemma evalExpr_csrIdxMip :
     forall (csrIdx : bits CsrIdxSz),
-      evalExpr (@csrIdxIsVirtual type csrIdx) =
+      evalExpr (@csrIdxMip type csrIdx) =
       evalExpr (Eq (Var type (Bit CsrIdxSz) csrIdx) $(getCsrIdx "mip")).
   Proof.
     intros csrIdx.
-    unfold csrIdxIsVirtual.
-    cbn [skipn length PhysicalCsrTable VirtualCsrTable CsrTable app enumerate enumerate_aux map evalExpr fold_left evalOrBinary evalBinary orb KindCustomInd getDefault].
     reflexivity.
   Qed.
 
@@ -489,32 +514,32 @@ Section AluExecutionLemmas.
     - rewrite (Hfalse eq_refl); apply evalActionPropGen_ext; intros s1 v; apply Hcont.
   Qed.
 
-  Lemma evalExpr_Or_ITE0_false :
+  Lemma evalExpr_ITE_false :
     forall (x : bits Xlen) (c : Expr type Bool) (a b : Expr type (Bit Xlen)),
       evalExpr c = false ->
-      evalExpr (Or [ Var type (Bit Xlen) x ; ITE0 c a ]) =
-      evalExpr (Or [ Var type (Bit Xlen) x ; ITE0 c b ]).
+      evalExpr (ITE c a (Var type (Bit Xlen) x)) =
+      evalExpr (ITE c b (Var type (Bit Xlen) x)).
   Proof.
     intros x c a b Hc.
-    unfold ITE0; cbn [evalExpr map fold_left]; rewrite Hc; reflexivity.
+    cbn [evalExpr]; rewrite Hc; reflexivity.
   Qed.
 
   Local Transparent executeNonSequential.
-  Local Opaque evalActionPropGen readRegsList writeRegsList incrementMinstret handleTrap updateMshwmOnStore
+  Local Opaque evalActionPropGen readRegsList writeRegsList incrementMinstret executeException updateMshwmOnStore
                Alu.getSeqPcc encodeMcause encodeCheriMtval createMip.
 
-  Lemma evalActionPropGen_executeNonSequential_not_virtCsr_meip_mtip_indep :
+  Lemma evalActionPropGen_executeNonSequential_not_mipCsr_meip_mtip_indep :
     forall {env : Env rTree} (currPcc : type FullECapWithTag)
            (meip1 mtip1 meip2 mtip2 : bool) (aluOut : type AluOutUnion)
            (rf : TreeState ElemState rTree) P,
       evalExpr ((Var type AluOpUnion (aluOut.(Snd).(Snd).(Snd).(Fst))) `? "Sequential") = false ->
-      isVirtualCsrAluOut aluOut = false ->
+      isMipCsrAluOut aluOut = false ->
       (evalActionPropGen env (@executeNonSequential pcAddrInit type currPcc meip1 mtip1 aluOut) rf P <->
        evalActionPropGen env (@executeNonSequential pcAddrInit type currPcc meip2 mtip2 aluOut) rf P).
   Proof.
     intros env currPcc meip1 mtip1 meip2 mtip2 aluOut rf P Hseq Hvirt.
-    unfold isVirtualCsrAluOut in Hvirt.
-    rewrite evalExpr_csrIdxIsVirtual in Hvirt.
+    unfold isMipCsrAluOut in Hvirt.
+    rewrite evalExpr_csrIdxMip in Hvirt.
     set (aluOp := evalExpr ((Var type AluOutUnion aluOut)`"Op")) in *.
     set (nonSeqOp := evalExpr ((Var type AluOpUnion aluOp) `! "NonSequential")) in *.
     set (noExc := evalExpr ((Var type NonSequentialUnion nonSeqOp) `! "NoException")) in *.
@@ -553,19 +578,19 @@ Section AluExecutionLemmas.
     apply evalActionPropGen_LetExp_eval_cong.
     apply evalActionPropGen_LetAction_cong; intros s3 csrPhys.
     apply evalActionPropGen_LetExp_eq_cong; [| intros ?; reflexivity].
-    apply evalExpr_Or_ITE0_false; exact Hvirt.
+    apply evalExpr_ITE_false; exact Hvirt.
   Qed.
 
   Local Transparent evalActionPropGen.
   Local Opaque executeNonSequential.
 
-  Theorem evalActionPropGen_executeNonDeferred_not_virtCsr_meip_mtip_indep :
+  Theorem evalActionPropGen_executeNonDeferred_not_mipCsr_meip_mtip_indep :
     forall {env : Env rTree} (currPcc : type FullECapWithTag)
            (meip1 mtip1 meip2 mtip2 : bool) (aluOut : type AluOutUnion)
            (rf : TreeState ElemState rTree) P,
       evalIsInterruptPending meip1 mtip1 rf = false ->
       evalIsInterruptPending meip2 mtip2 rf = false ->
-      isVirtualCsrAluOut aluOut = false ->
+      isMipCsrAluOut aluOut = false ->
       (evalActionPropGen env (@executeNonDeferred pcAddrInit type currPcc meip1 mtip1 aluOut) rf P <->
        evalActionPropGen env (@executeNonDeferred pcAddrInit type currPcc meip2 mtip2 aluOut) rf P).
   Proof.
@@ -576,23 +601,23 @@ Section AluExecutionLemmas.
       reflexivity.
     - rewrite (evalActionPropGen_executeNonDeferred_nonSequential currPcc meip1 mtip1 aluOut rf P Hint1 Hseq).
       rewrite (evalActionPropGen_executeNonDeferred_nonSequential currPcc meip2 mtip2 aluOut rf P Hint2 Hseq).
-      exact (evalActionPropGen_executeNonSequential_not_virtCsr_meip_mtip_indep
+      exact (evalActionPropGen_executeNonSequential_not_mipCsr_meip_mtip_indep
                currPcc meip1 mtip1 meip2 mtip2 aluOut rf P Hseq Hvirt).
   Qed.
 
-  Theorem SemAction_executeNonDeferred_not_virtCsr_meip_mtip_indep :
+  Theorem SemAction_executeNonDeferred_not_mipCsr_meip_mtip_indep :
     forall {env : Env rTree} (currPcc : type FullECapWithTag)
            (meip1 mtip1 meip2 mtip2 : bool) (aluOut : type AluOutUnion)
            (rf rf' : TreeState ElemState rTree) (execOut : type ExecuteOut),
       evalIsInterruptPending meip1 mtip1 rf = false ->
       evalIsInterruptPending meip2 mtip2 rf = false ->
-      isVirtualCsrAluOut aluOut = false ->
+      isMipCsrAluOut aluOut = false ->
       (SemAction env (@executeNonDeferred pcAddrInit type currPcc meip1 mtip1 aluOut) rf rf' execOut <->
        SemAction env (@executeNonDeferred pcAddrInit type currPcc meip2 mtip2 aluOut) rf rf' execOut).
   Proof.
     intros env currPcc meip1 mtip1 meip2 mtip2 aluOut rf rf' execOut Hint1 Hint2 Hvirt.
     rewrite !SemAction_iff_evalActionPropGen.
-    exact (evalActionPropGen_executeNonDeferred_not_virtCsr_meip_mtip_indep
+    exact (evalActionPropGen_executeNonDeferred_not_mipCsr_meip_mtip_indep
              currPcc meip1 mtip1 meip2 mtip2 aluOut rf (fun s r => s = rf' /\ r = execOut)
              Hint1 Hint2 Hvirt).
   Qed.

@@ -421,33 +421,28 @@ Section AluRF.
   Local Abbreviation incrementMcycle := (incrementMcycle pcAddrInit).
   Local Abbreviation updateMshwmOnStore := (updateMshwmOnStore pcAddrInit).
 
+  (* An interrupt is taken when mie is set and any of MEIP, MTIP (wires) or MSIP (the
+     stored bit of mip) is set; there is no per-source enable. *)
   Definition isInterruptPending (meip mtip : ty Bool) : Action ty rfTree Bool :=
-    LetA mstatus     : Bit Xlen <- readRegsList csrPathsWithKind
-                                     ($(getCsrPhysicalIdx "mstatus") : Expr ty (Bit CsrIdxSz)) ;
     LetA mie         : Bit Xlen <- readRegsList csrPathsWithKind
-                                     ($(getCsrPhysicalIdx "mie") : Expr ty (Bit CsrIdxSz)) ;
-    Let  currMIE     : Bool     <- getMstatusMIE #mstatus ;
-    Let  meie        : Bool     <- getMieMEIE #mie ;
-    Let  mtie        : Bool     <- getMieMTIE #mie ;
-    Let  meipPending : Bool     <- And [ #meip ; #meie ] ;
-    Let  mtipPending : Bool     <- And [ #mtip ; #mtie ] ;
-    Return (And [ #currMIE ; Or [ #meipPending ; #mtipPending ] ]).
+                                     ($(getCsrIdx "mie") : Expr ty (Bit CsrIdxSz)) ;
+    LetA mip         : Bit Xlen <- readRegsList csrPathsWithKind
+                                     ($(getCsrIdx "mip") : Expr ty (Bit CsrIdxSz)) ;
+    Let  currMIE     : Bool     <- getMie #mie ;
+    Let  msip        : Bool     <- getMipMSIP #mip ;
+    Return (And [ #currMIE ; Or [ #meip ; #mtip ; #msip ] ]).
 
   Local Definition getSeqPcc (currPcc : ty FullECapWithTag) (isComp : ty Bool) : Expr ty FullECapWithTag :=
     #currPcc `{ "addr" <- Add [ ##currPcc`"addr" ; ITE #isComp $(CompInstSz / 8) $(InstSz / 8) ] }.
 
-  Definition handleTrap (currPcc : ty FullECapWithTag)
+  (* A synchronous exception; mie is untouched *)
+  Definition executeException (currPcc : ty FullECapWithTag)
                         (newMcause newMtval : ty (Bit Xlen))
     : Action ty rfTree ExecuteOut :=
-    LetA mstatus    : Bit Xlen        <- readRegsList csrPathsWithKind
-                                           ($(getCsrPhysicalIdx "mstatus") : Expr ty (Bit CsrIdxSz)) ;
-    Let  mstatus1   : Bit Xlen        <- setMstatusMPIE #mstatus (getMstatusMIE #mstatus) ;
-    Let  newMstatus : Bit Xlen        <- setMstatusMIE #mstatus1 (ConstBool false) ;
     LetA mtcc       : FullECapWithTag <- readRegsList scrPathsWithKind ($(getScrIdx "Mtcc") : Expr ty (Bit ScrIdxSz)) ;
     Act (writeRegsList scrPathsWithKind ($(getScrIdx "MePcc") : Expr ty (Bit ScrIdxSz)) #currPcc) ;
-    Act (writeRegsList csrPathsWithKind ($(getCsrPhysicalIdx "mcause") : Expr ty (Bit CsrIdxSz)) #newMcause) ;
-    Act (writeRegsList csrPathsWithKind ($(getCsrPhysicalIdx "mtval") : Expr ty (Bit CsrIdxSz)) #newMtval) ;
-    Act (writeRegsList csrPathsWithKind ($(getCsrPhysicalIdx "mstatus") : Expr ty (Bit CsrIdxSz)) #newMstatus) ;
+    Act (writeRegsList csrPathsWithKind ($(getCsrIdx "mcause") : Expr ty (Bit CsrIdxSz)) #newMcause) ;
+    Act (writeRegsList csrPathsWithKind ($(getCsrIdx "mtval") : Expr ty (Bit CsrIdxSz)) #newMtval) ;
     @Return ty rfTree ExecuteOut (STRUCT {
       "mulDiv"     ::= @mkNone ty MulDivUnion ;
       "dataMem"    ::= @mkNone ty MemFenceUnion ;
@@ -456,20 +451,21 @@ Section AluRF.
       "nextPcc"    ::= #mtcc `{ "addr" <- {< TruncMsb (AddrSz - 1) 1 (##mtcc`"addr"), Const ty (Bit 1) Zmod.zero >} }
     }).
 
-  Definition executeInterrupt (currPcc : ty FullECapWithTag) (meip mtip : ty Bool)
+  (* An interrupt: the interrupted instruction's PCC goes to MiPcc, interrupts are disabled and
+     execution continues at Mitcc. MePcc, mcause and mtval are untouched; the handler reads mip
+     to find the source. *)
+  Definition executeInterrupt (currPcc : ty FullECapWithTag)
     : Action ty rfTree ExecuteOut :=
-    LetA mie         : Bit Xlen       <- readRegsList csrPathsWithKind
-                                           ($(getCsrPhysicalIdx "mie") : Expr ty (Bit CsrIdxSz)) ;
-    Let  meie        : Bool           <- getMieMEIE #mie ;
-    Let  mtie        : Bool           <- getMieMTIE #mie ;
-    Let  meipPending : Bool           <- And [ #meip ; #meie ] ;
-    Let  mtipPending : Bool           <- And [ #mtip ; #mtie ] ;
-    (* Cause number, not the bitmask; external outranks timer.  ITE not caseDefault,
-       which would OR the two when both are pending. *)
-    Let  intCauseNo  : Bit (Xlen - 1) <- ITE #meipPending $MEIP_Bit (ITE0 #mtipPending $MTIP_Bit) ;
-    Let  intMcause   : Bit Xlen       <- {< Const ty (Bit 1) (bits.of_Z 1 1), #intCauseNo >} ;
-    Let  intMtval    : Bit Xlen       <- $0 ;
-    handleTrap currPcc intMcause intMtval.
+    LetA mitcc      : FullECapWithTag <- readRegsList scrPathsWithKind ($(getScrIdx "Mitcc") : Expr ty (Bit ScrIdxSz)) ;
+    Act (writeRegsList scrPathsWithKind ($(getScrIdx "MiPcc") : Expr ty (Bit ScrIdxSz)) #currPcc) ;
+    Act (writeRegsList csrPathsWithKind ($(getCsrIdx "mie") : Expr ty (Bit CsrIdxSz)) (createMie (ConstBool false))) ;
+    @Return ty rfTree ExecuteOut (STRUCT {
+      "mulDiv"     ::= @mkNone ty MulDivUnion ;
+      "dataMem"    ::= @mkNone ty MemFenceUnion ;
+      "cf"         ::= @mkNone ty CfPayload ;
+      "isFenceIRq" ::= Const ty Bool false ;
+      "nextPcc"    ::= #mitcc `{ "addr" <- {< TruncMsb (AddrSz - 1) 1 (##mitcc`"addr"), Const ty (Bit 1) Zmod.zero >} }
+    }).
 
   Definition executeSequential (currPcc : ty FullECapWithTag) (aluOut : ty AluOutUnion)
     : Action ty rfTree (Option MulDivUnion) :=
@@ -506,7 +502,7 @@ Section AluRF.
           Let excVal    : ExceptionInfo <- #nonSeq `! "Exception" ;
           Let excMcause : Bit Xlen      <- encodeMcause ##excVal`"mcause" ;
           Let excMtval  : Bit Xlen      <- encodeCheriMtval ##excVal`"mtval" ;
-          handleTrap currPcc excMcause excMtval
+          executeException currPcc excMcause excMtval
         )
       Else
         (
@@ -567,11 +563,11 @@ Section AluRF.
                       Else
                         (
                           Let  csrIdx    : Bit CsrIdxSz    <- #sDest `! "Csr" ;
-                          (* Physical read yields 0 for a virtual CSR: its index is past the register list. *)
+                          (* For mip the register holds only MSIP; MEIP and MTIP come from the wires. *)
                           LetA csrPhys   : Bit Xlen        <- readRegsList csrPathsWithKind #csrIdx ;
-                          Let  oldCsr    : Bit Xlen        <- Or [ #csrPhys ;
-                                                                   ITE0 (Eq #csrIdx $(getCsrIdx "mip"))
-                                                                     (createMip #meip #mtip) ] ;
+                          Let  oldCsr    : Bit Xlen        <- ITE (csrIdxMip csrIdx)
+                                                                (createMip #meip #mtip (getMipMSIP #csrPhys))
+                                                                #csrPhys ;
                           Let  oldCsrCap : FullECapWithTag <- STRUCT {
                                                                 "tag"  ::= Const ty Bool false ;
                                                                 "ecap" ::= Const ty ECap (getDefault _) ;
@@ -586,7 +582,14 @@ Section AluRF.
                                                           [ (#isSet  , Or  [ #oldCsr ; #operand ]) ;
                                                             (#isClear, And [ #oldCsr ; Not #operand ]) ]
                                                           #operand ;
-                              writeRegsList csrPathsWithKind #csrIdx #newCsr
+                              (* A write to mip changes only MSIP; a write to mie keeps only bit 0 *)
+                              Let csrVal  : Bit Xlen <- ITE (csrIdxMip csrIdx)
+                                                          (createMip (ConstBool false) (ConstBool false)
+                                                             (getMipMSIP #newCsr))
+                                                          (ITE (Eq #csrIdx $(getCsrIdx "mie"))
+                                                             (createMie (getMie #newCsr))
+                                                             #newCsr) ;
+                              writeRegsList csrPathsWithKind #csrIdx #csrVal
                             ) ;
                           Retv
                         ) ;
@@ -605,13 +608,13 @@ Section AluRF.
                       Let  newPcc  : FullECapWithTag <- #cfPcc `{ "addr" <- {< TruncMsb (AddrSz - 1) 1 (##cfPcc`"addr"),
                                                                                Const ty (Bit 1) Zmod.zero >} } ;
                       Let  cfOp    : CfOp            <- ##cf`"CfOp" ;
-                      LetA mstatus : Bit Xlen        <- readRegsList csrPathsWithKind
-                                                          ($(getCsrPhysicalIdx "mstatus") : Expr ty (Bit CsrIdxSz)) ;
+                      LetA mie     : Bit Xlen        <- readRegsList csrPathsWithKind
+                                                          ($(getCsrIdx "mie") : Expr ty (Bit CsrIdxSz)) ;
 
                       If (isNotZero #dstIdx) Then
                         (
                           Let linkCOType : Bit CapcOTypeSz <- ITE0 (Eq #dstIdx $Cra)
-                                                                (ITE (getMstatusMIE #mstatus) $RetSentryIe $RetSentryId) ;
+                                                                (ITE (getMie #mie) $RetSentryIe $RetSentryId) ;
                           Let linkECap   : ECap            <- (##dstVal`"ecap") `{ "cOType" <- #linkCOType } ;
                           Let linkVal    : FullECapWithTag <- #dstVal `{ "ecap" <- #linkECap } ;
                           writeRegsList gprPathsWithKind #dstIdx #linkVal
@@ -656,9 +659,8 @@ Section AluRF.
                                   Let updMIEOpt : Option Bool <- ##addrECap`"interruptStatus" ;
                                   If (##updMIEOpt`"valid") Then
                                     (
-                                      Let newMstatus : Bit Xlen <- setMstatusMIE #mstatus (##updMIEOpt`"data") ;
                                       writeRegsList csrPathsWithKind
-                                        ($(getCsrPhysicalIdx "mstatus") : Expr ty (Bit CsrIdxSz)) #newMstatus
+                                        ($(getCsrIdx "mie") : Expr ty (Bit CsrIdxSz)) (createMie (##updMIEOpt`"data"))
                                     ) ;
                                   @Return ty rfTree ExecuteOut (STRUCT {
                                     "mulDiv"     ::= @mkNone ty MulDivUnion ;
@@ -670,18 +672,29 @@ Section AluRF.
                                 )
                               Else
                                 (
+                                  (* mret returns from an exception (to MePcc) and leaves mie
+                                     alone; MiRet (the sret encoding) returns from an interrupt (to MiPcc), sets
+                                     mie and clears MSIP *)
+                                  Let  isMiRet         : Bool            <- #addrECapOp `! "Mret" ;
                                   LetA mePcc          : FullECapWithTag <- readRegsList scrPathsWithKind
                                                                              ($(getScrIdx "MePcc") : Expr ty (Bit ScrIdxSz)) ;
-                                  Let  newMstatus     : Bit Xlen        <- setMstatusMIE #mstatus (getMstatusMPIE #mstatus) ;
-                                  Act (writeRegsList csrPathsWithKind
-                                         ($(getCsrPhysicalIdx "mstatus") : Expr ty (Bit CsrIdxSz)) #newMstatus) ;
-                                  Let  cfOut          : CfPayload       <- #cf `{ "NewPcc"     <- #mePcc } ;
+                                  LetA miPcc          : FullECapWithTag <- readRegsList scrPathsWithKind
+                                                                             ($(getScrIdx "MiPcc") : Expr ty (Bit ScrIdxSz)) ;
+                                  Let  retPcc         : FullECapWithTag <- ITE #isMiRet #miPcc #mePcc ;
+                                  If #isMiRet Then
+                                    (
+                                      Act (writeRegsList csrPathsWithKind
+                                             ($(getCsrIdx "mie") : Expr ty (Bit CsrIdxSz)) (createMie (ConstBool true))) ;
+                                      writeRegsList csrPathsWithKind
+                                        ($(getCsrIdx "mip") : Expr ty (Bit CsrIdxSz)) $0
+                                    ) ;
+                                  Let  cfOut          : CfPayload       <- #cf `{ "NewPcc"     <- #retPcc } ;
                                   @Return ty rfTree ExecuteOut (STRUCT {
                                     "mulDiv"     ::= @mkNone ty MulDivUnion ;
                                     "dataMem"    ::= @mkNone ty MemFenceUnion ;
                                     "cf"         ::= mkSome #cfOut ;
                                     "isFenceIRq" ::= Const ty Bool false ;
-                                    "nextPcc"    ::= #mePcc `{ "addr" <- {< TruncMsb (AddrSz - 1) 1 (##mePcc`"addr"),
+                                    "nextPcc"    ::= #retPcc `{ "addr" <- {< TruncMsb (AddrSz - 1) 1 (##retPcc`"addr"),
                                                                       Const ty (Bit 1) Zmod.zero >} }
                                   })
                                 ) ;
@@ -699,9 +712,9 @@ Section AluRF.
     : Action ty rfTree ExecuteOut :=
     Let  aluOp       : AluOpUnion <- ##aluOut`"Op" ;
     LetA isInterrupt : Bool       <- isInterruptPending meip mtip ;
-    LetIf branchRes : ExecuteOut <-
+    LetIf branchRes  : ExecuteOut <-
       If #isInterrupt Then
-        (executeInterrupt currPcc meip mtip)
+        (executeInterrupt currPcc)
       Else
         (
           LetIf resSeqOrNonSeq : ExecuteOut <-
