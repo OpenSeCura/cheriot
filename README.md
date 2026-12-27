@@ -9,7 +9,7 @@ Use this [link](https://github.com/CHERIoT-Platform/cheriot-rtos/blob/main/docs/
 
 Our ISA specification (and hence the implementation) has the following intentional differences compared to `cheriot-sail`, which came about to optimize or clean up the specification and implementation instead of carrying over legacy RISC-V choices:
 
-1. **Separate Exception and Interrupt Paths** (see `../InterruptExceptionSplit.md`):
+1. **Separate Exception and Interrupt Paths**:
    - A synchronous exception sets `MePcc`, `mcause` and `mtval` and jumps to `Mtcc`. It does not change `mie`. `mret` only jumps to `MePcc`.
    - An interrupt is taken when `mie` is set and any of `MEIP`, `MTIP` or `MSIP` is set. It saves the `PCC` in `MiPcc`, clears `mie` and jumps to `Mitcc`; `MePcc`, `mcause` and `mtval` are untouched. There is no interrupt cause register: the handler reads `mip`.
    - Interrupt return, `MiRet`, reuses the `sret` encoding (needs `ASR`): it jumps to `MiPcc`, sets `mie` and clears `MSIP`.
