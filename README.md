@@ -52,6 +52,12 @@ Our ISA specification (and hence the implementation) has the following intention
 
 9. **Revoker's epoch is read-only**:
    - This prevents conflicts if software tries to write the epoch mid-sweep
+
+## Use of AI
+
+AI was used to generate the proof that the pipelined implementation refines the specification
+(`pipelinedMod_refines_spec` in [Proof/RefTop.v](Proof/RefTop.v), and the files it depends on).
+
 <!--
 ---
 
