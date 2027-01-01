@@ -53,6 +53,10 @@ Our ISA specification (and hence the implementation) has the following intention
 9. **Revoker's epoch is read-only**:
    - This prevents conflicts if software tries to write the epoch mid-sweep
 
+## TODO
+
+- Support for CAS and other atomics.
+
 ## Use of AI
 
 AI was used to generate the proof that the pipelined implementation refines the specification
